@@ -30,10 +30,19 @@ class DashboardManager {
         this.earChart = null;
         this.confidenceChart = null;
 
-        // Thresholds
-        this.earThreshold = 0.2;
-        this.drowsyThreshold = 0.3;
-        this.microsleepThreshold = 3;
+        // Alert settings. Everything is time based, so it works at any frame rate.
+        this.calibrationMs = 3000;        // learn this user's open-eye EAR first
+        this.closedRatio = 0.7;           // eyes count as closed below 70% of that baseline
+        this.minEarThreshold = 0.12;
+        this.maxEarThreshold = 0.22;
+        this.earThreshold = 0.18;         // replaced after calibration
+        this.eyesClosedAlertMs = 500;     // longer than a normal blink
+        this.microsleepMs = 1500;
+        this.perclosWindowMs = 30000;
+        this.drowsyPerclos = 0.2;         // eyes closed 20% of the last 30 s
+        this.yawnMar = 0.5;
+        this.yawnMs = 1500;
+        this.resetAlertState();
 
         this.initializeUI();
     }
@@ -185,6 +194,7 @@ class DashboardManager {
             this.perclosValues = [];
             this.earHistory = [];
             this.lastResult = null;
+            this.resetAlertState();
 
             // Clear chart data for fresh session
             this.earChart.data.labels = [];
@@ -264,58 +274,107 @@ class DashboardManager {
         }
     }
 
+    resetAlertState() {
+        this.calibrationStart = null;
+        this.calibrationSamples = [];
+        this.calibrated = false;
+        this.earThreshold = 0.18;
+        this.closedSince = null;
+        this.yawnSince = null;
+        this.closedHistory = [];          // {t, closed} for PERCLOS
+    }
+
     processPredictionResult(result) {
         const earLeft = result.ear_left || 0;
         const earRight = result.ear_right || 0;
         const mar = result.mar || 0;
         const avgEar = (earLeft + earRight) / 2;
         const confidence = result.confidence || 0;
-        const perclos = result.perclos || 0;
 
         this.earLeftEl.textContent = earLeft.toFixed(3);
         this.earRightEl.textContent = earRight.toFixed(3);
         this.marEl.textContent = mar.toFixed(3);
-        this.perclosEl.textContent = (perclos * 100).toFixed(1) + '%';
+        this.lastResult = result;
+
+        const faceFound = Boolean(result.landmarks_left_eye) && avgEar > 0;
+        if (!faceFound) {
+            this.closedSince = null;
+            this.yawnSince = null;
+            this.showStatus('idle', 'No face detected');
+            return;
+        }
 
         this.earHistory.push(avgEar);
         this.confidenceValues.push(confidence);
-        this.perclosValues.push(perclos);
         if (this.earHistory.length > this.maxHistorySize) {
             this.earHistory.shift();
         }
-
-        this.lastResult = result;
         this.updateCharts(earLeft, earRight, confidence);
-        this.updateAlertStatus(avgEar, mar);
+
+        const now = Date.now();
+        if (!this.calibrated) {
+            this.calibrate(avgEar, now);
+            return;
+        }
+        this.updateAlertStatus(avgEar, mar, now);
     }
 
-    updateAlertStatus(avgEar, mar) {
-        let status = 'idle';
-        let message = 'Alert monitoring active';
+    // Learn the user's normal open-eye EAR, since it varies with face shape, glasses and camera angle
+    calibrate(avgEar, now) {
+        if (this.calibrationStart === null) this.calibrationStart = now;
+        this.calibrationSamples.push(avgEar);
+        if (now - this.calibrationStart < this.calibrationMs) {
+            this.showStatus('idle', 'Calibrating: look at the camera with your eyes open');
+            return;
+        }
+        const sorted = [...this.calibrationSamples].sort((a, b) => a - b);
+        const baseline = sorted[Math.floor(sorted.length / 2)];
+        const threshold = baseline * this.closedRatio;
+        this.earThreshold = Math.min(this.maxEarThreshold, Math.max(this.minEarThreshold, threshold));
+        this.calibrated = true;
+        this.log(`Calibrated: open-eye EAR ${baseline.toFixed(3)}, closed below ${this.earThreshold.toFixed(3)}`);
+    }
 
-        const recentFrames = Math.min(30, this.earHistory.length);
-        const recentClosedCount = this.earHistory.slice(-recentFrames).filter(e => e < this.earThreshold).length;
+    updateAlertStatus(avgEar, mar, now) {
+        const closed = avgEar < this.earThreshold;
 
-        if (recentClosedCount >= this.microsleepThreshold && recentFrames >= 10) {
-            status = 'microsleep';
-            message = '⚠️ MICROSLEEP DETECTED - WAKE UP!';
-            this.alertCount++;
-        } else if (avgEar < this.drowsyThreshold) {
-            status = 'drowsy';
-            message = '⚠️ DROWSY - Increased Alertness Required';
-        } else if (avgEar < this.earThreshold) {
-            status = 'alert';
-            message = '⚠️ ALERT - Eyes Closed';
-            this.alertCount++;
+        this.closedHistory.push({ t: now, closed });
+        while (this.closedHistory.length && now - this.closedHistory[0].t > this.perclosWindowMs) {
+            this.closedHistory.shift();
+        }
+        const span = now - this.closedHistory[0].t;
+        const perclos = span >= 5000
+            ? this.closedHistory.filter(f => f.closed).length / this.closedHistory.length
+            : 0;
+        this.perclosEl.textContent = (perclos * 100).toFixed(1) + '%';
+        this.perclosValues.push(perclos);
+
+        this.closedSince = closed ? (this.closedSince ?? now) : null;
+        this.yawnSince = mar > this.yawnMar ? (this.yawnSince ?? now) : null;
+        const closedMs = this.closedSince === null ? 0 : now - this.closedSince;
+        const yawnMs = this.yawnSince === null ? 0 : now - this.yawnSince;
+
+        if (closedMs >= this.microsleepMs) {
+            this.showStatus('microsleep', '⚠️ MICROSLEEP DETECTED - WAKE UP!');
+        } else if (closedMs >= this.eyesClosedAlertMs) {
+            this.showStatus('alert', '⚠️ ALERT - Eyes Closed');
+        } else if (perclos >= this.drowsyPerclos) {
+            this.showStatus('drowsy', `⚠️ DROWSY - Eyes closed ${(perclos * 100).toFixed(0)}% of the last 30 s`);
+        } else if (yawnMs >= this.yawnMs) {
+            this.showStatus('drowsy', '⚠️ DROWSY - Yawning');
         } else {
-            status = 'normal';
-            message = '✓ Normal - Eyes Open';
+            this.showStatus('normal', '✓ Normal - Eyes Open');
         }
+    }
 
-        if (status !== this.lastAlertStatus) {
-            this.setAlertStatus(status, message);
-            this.lastAlertStatus = status;
+    showStatus(status, message) {
+        if (status === this.lastAlertStatus && message === this.alertMessage.textContent) return;
+        const isAlarm = s => s === 'alert' || s === 'microsleep';
+        if (isAlarm(status) && !isAlarm(this.lastAlertStatus)) {
+            this.alertCount++;
         }
+        this.lastAlertStatus = status;
+        this.setAlertStatus(status, message);
     }
 
     setAlertStatus(status, message) {
@@ -395,7 +454,7 @@ class DashboardManager {
         ctx.fillRect(gaugeX + gaugeW * threshFrac - 1, gaugeY - 2, 2, 16);
         ctx.fillStyle = '#ffffff';
         ctx.font = '10px "Courier New"';
-        ctx.fillText(`EAR ${avgEar.toFixed(2)} thr:${this.earThreshold}`, gaugeX + gaugeW + 6, gaugeY + 11);
+        ctx.fillText(`EAR ${avgEar.toFixed(2)} thr:${this.earThreshold.toFixed(2)}`, gaugeX + gaugeW + 6, gaugeY + 11);
 
         // Info box top-left
         ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
