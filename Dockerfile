@@ -1,11 +1,9 @@
-# ─────────────────────────────────────────────────────────────────────────────
 # Multi-stage build for Driver Alertness Detection API
 #
-# Stage 1 (builder)  – install Python packages with build tools available
-# Stage 2 (runtime)  – minimal runtime image; no compiler, non-root user
-# ─────────────────────────────────────────────────────────────────────────────
+# Stage 1 (builder): install Python packages with build tools available
+# Stage 2 (runtime): minimal runtime image; no compiler, non-root user
 
-# ─── Stage 1: dependency builder ─────────────────────────────────────────────
+# Stage 1: dependency builder
 FROM python:3.11-slim AS builder
 
 WORKDIR /build
@@ -24,7 +22,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 
-# ─── Stage 2: runtime image ──────────────────────────────────────────────────
+# Stage 2: runtime image
 FROM python:3.11-slim AS runtime
 
 # Minimal runtime system libraries (OpenCV needs libGL / libGLib at run time)
@@ -35,7 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Create a non-root system user — no home directory, no shell
+# Create a non-root system user: no home directory, no shell
 RUN groupadd --system appgroup \
     && useradd  --system \
                 --gid appgroup \
@@ -60,7 +58,7 @@ USER appuser
 
 EXPOSE 7860
 
-# Docker health check — polls the liveness endpoint every 30 s
+# Docker health check: polls the liveness endpoint every 30 s
 HEALTHCHECK \
     --interval=30s \
     --timeout=10s  \

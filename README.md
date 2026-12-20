@@ -9,14 +9,7 @@ app_port: 7860
 
 <div align="center">
 
-```
- ██████╗ ██████╗ ██╗██╗   ██╗███████╗██████╗      █████╗ ██╗     ███████╗██████╗ ████████╗
- ██╔══██╗██╔══██╗██║██║   ██║██╔════╝██╔══██╗    ██╔══██╗██║     ██╔════╝██╔══██╗╚══██╔══╝
- ██║  ██║██████╔╝██║██║   ██║█████╗  ██████╔╝    ███████║██║     █████╗  ██████╔╝   ██║
- ██║  ██║██╔══██╗██║╚██╗ ██╔╝██╔══╝  ██╔══██╗    ██╔══██║██║     ██╔══╝  ██╔══██╗   ██║
- ██████╔╝██║  ██║██║ ╚████╔╝ ███████╗██║  ██║    ██║  ██║███████╗███████╗██║  ██║   ██║
- ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═══╝  ╚══════╝╚═╝  ╚═╝    ╚═╝  ╚═╝╚══════╝╚══════╝╚═╝  ╚═╝   ╚═╝
-```
+# Driver Alertness Detection
 
 **Real-time CNN-based driver drowsiness detection using facial landmark analysis**
 
@@ -27,9 +20,7 @@ app_port: 7860
 [![MediaPipe](https://img.shields.io/badge/MediaPipe-0.10-0097A7?style=flat-square&logo=google&logoColor=white)](https://mediapipe.dev)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat-square&logo=docker&logoColor=white)](https://docker.com)
 
-[![Val Accuracy](https://img.shields.io/badge/Val%20Accuracy-86%25-brightgreen?style=flat-square)](#results)
-[![Speed](https://img.shields.io/badge/Inference-30%20FPS-blue?style=flat-square)](#results)
-[![Tests](https://img.shields.io/badge/Tests-40%2B%20passing-success?style=flat-square)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-126%20passing-success?style=flat-square)](tests/)
 [![License](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE)
 
 [Quick Start](#quick-start) · [API Reference](#api-reference) · [Results](#results) · [Docker](#docker-deployment) · [Training](#training)
@@ -40,7 +31,7 @@ app_port: 7860
 
 ## Overview
 
-Driver Alertness Detection is a production-ready computer vision pipeline that monitors drivers in real-time and triggers drowsiness alerts before fatigue-related incidents occur. The system combines **MediaPipe FaceMesh** (468 landmark points) with a lightweight **SimpleCNN classifier** to track Eye Aspect Ratio (EAR), Mouth Aspect Ratio (MAR), PERCLOS, and 3-axis head pose — all running at **30 FPS on CPU** with no discrete GPU required.
+Driver Alertness Detection is a computer vision pipeline that monitors drivers in real-time and triggers drowsiness alerts before fatigue-related incidents occur. The system combines **MediaPipe FaceMesh** (468 landmark points) with a lightweight **SimpleCNN classifier** to track Eye Aspect Ratio (EAR), Mouth Aspect Ratio (MAR), PERCLOS, and 3-axis head pose. It runs on a CPU, with no GPU required.
 
 **Key capabilities**
 
@@ -48,7 +39,7 @@ Driver Alertness Detection is a production-ready computer vision pipeline that m
 - REST API endpoint (`POST /predict`) for per-frame integration into dashcam systems or vehicle telemetry pipelines
 - Dual-path inference: fast threshold-based rules (EAR < 0.25, MAR > 0.60) for low-latency alerting alongside CNN contextual classification
 - Docker-ready deployment with optional Nginx reverse proxy; non-root image, built-in `/health` probe
-- 40+ pytest tests; graceful degradation when MediaPipe or PyTorch are unavailable
+- 126 pytest tests; graceful degradation when MediaPipe or PyTorch are unavailable
 
 ---
 
@@ -78,7 +69,7 @@ flowchart LR
 
 | Stage | Component | Output |
 |-------|-----------|--------|
-| Capture | OpenCV `VideoCapture` | BGR frame — 1280 × 720 |
+| Capture | OpenCV `VideoCapture` | BGR frame, 1280 × 720 |
 | Detection | MediaPipe FaceMesh | 468 × (x, y, z) normalised landmarks |
 | Metric extraction | `landmark_extractor.py` | EAR left/right, MAR, pitch/yaw/roll |
 | Feature engineering | `feature_engineering.py` | PERCLOS, blink count, yawn flag |
@@ -89,24 +80,16 @@ flowchart LR
 
 ## Results
 
-| Metric | Value |
-|--------|-------|
-| Validation accuracy | **86%** |
-| Precision (Drowsy class) | **86.0%** |
-| Recall (Drowsy class) | **86.0%** |
-| F1-score (weighted) | **86.0%** |
-| Inference speed (CPU) | **30 FPS** |
-| Model size on disk | **~4 MB** (fp32) |
-| Total parameters | **~1.05 M** |
+Trained weights are not included in this repository, so the live demo reports the real-time landmark metrics (EAR, MAR, PERCLOS, head pose) and does not yet run the CNN classifier.
 
-### Confusion Matrix — 500 test samples
+To train and evaluate the classifier on the MRL Eye or NTHU-DDD datasets (see [Datasets](#datasets)):
 
-|  | **Predicted: Alert** | **Predicted: Drowsy** |
-|---|:---:|:---:|
-| **Actual: Alert** | 215 ✓ | 35 ✗ |
-| **Actual: Drowsy** | 35 ✗ | 215 ✓ |
+```bash
+make train
+make evaluate
+```
 
-> Evaluation plots (confusion matrix heatmap, ROC curve with AUC, metrics bar chart) are generated automatically by `make evaluate` and written to `outputs/plots/`.
+`make evaluate` writes the confusion matrix, ROC curve and metrics chart to `outputs/plots/`.
 
 ---
 
@@ -114,7 +97,7 @@ flowchart LR
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/<you>/driver-alertness-detection.git
+git clone https://github.com/Luis-Heredia-Vasquez/driver-alertness-detection.git
 cd driver-alertness-detection
 
 # 2. Create and activate a virtual environment
@@ -132,7 +115,7 @@ make serve
 # → http://localhost:5000
 ```
 
-**Webcam demo** (standalone — no Flask required):
+**Webcam demo** (standalone, no Flask required):
 ```bash
 make webcam
 # Q: quit · S: screenshot · P: pause/resume
@@ -163,7 +146,7 @@ driver-alertness-detection/
 ├── src/
 │   ├── api/
 │   │   ├── app.py                 # Flask application factory + route definitions
-│   │   └── inference.py           # InferenceEngine — PyTorch wrapper with fallback
+│   │   └── inference.py           # InferenceEngine: PyTorch wrapper with fallback
 │   ├── models/
 │   │   └── cnn.py                 # SimpleCNN architecture
 │   ├── preprocessing/
@@ -187,11 +170,11 @@ driver-alertness-detection/
 │   ├── test_api.py
 │   └── test_utils.py
 │
-├── outputs/                       # Generated — git-ignored
+├── outputs/                       # Generated, git-ignored
 │   ├── models/                    # Epoch checkpoints + best_model.pt
 │   └── plots/                     # confusion_matrix.png  roc_curve.png  metrics_summary.png
 │
-├── data/                          # Datasets — git-ignored
+├── data/                          # Datasets, git-ignored
 │   ├── MRL/
 │   └── NTHU_DDD/
 │
@@ -237,7 +220,7 @@ Runtime overrides via `.env` (copy from `.env.example`):
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `MODEL_PATH` | `outputs/models/best_model.pt` | Path to trained weights file |
-| `FLASK_ENV` | `development` | Flask run mode — use `production` in deploy |
+| `FLASK_ENV` | `development` | Flask run mode: use `production` in deploy |
 | `PORT` | `5000` | HTTP port for gunicorn / Flask dev server |
 | `LOG_LEVEL` | `INFO` | Logging verbosity (`DEBUG` \| `INFO` \| `WARNING` \| `ERROR`) |
 | `EAR_THRESHOLD` | `0.25` | Eye Aspect Ratio threshold for "closed eye" detection |
@@ -359,7 +342,7 @@ print(f"Status: {'DROWSY' if m['perclos'] > 0.8 else 'ALERT'}")
 
 ## Model Architecture
 
-**SimpleCNN** — a two-block convolutional network optimised for real-time CPU inference (~1.05 M parameters, ~4 MB on disk):
+**SimpleCNN**: a two-block convolutional network optimised for real-time CPU inference (~1.05 M parameters, ~4 MB on disk):
 
 ```
 Input  (B, 3, 64, 64)   normalised RGB frame
@@ -434,7 +417,7 @@ data/NTHU_DDD/
     └── ...
 ```
 
-**Access:** Submit a request at [cv.cs.nthu.edu.tw — DDD dataset page](http://cv.cs.nthu.edu.tw/php/callforpaper/datasets/DDD/). Extract to `data/NTHU_DDD/`.
+**Access:** Submit a request at [NTHU DDD dataset page](http://cv.cs.nthu.edu.tw/php/callforpaper/datasets/DDD/). Extract to `data/NTHU_DDD/`.
 
 ---
 
@@ -481,14 +464,6 @@ make evaluate
 #   outputs/plots/confusion_matrix.png
 #   outputs/plots/roc_curve.png
 #   outputs/plots/metrics_summary.png
-```
-
-**Expected console output:**
-```
-Epoch [ 1/50]  Train Loss: 0.6912  Acc: 51.4% | Val Loss: 0.6889  Acc: 52.0%
-Epoch [ 5/50]  Train Loss: 0.6234  Acc: 64.7% | Val Loss: 0.6301  Acc: 63.3%
-Epoch [25/50]  Train Loss: 0.4102  Acc: 81.2% | Val Loss: 0.4218  Acc: 80.7%
-Epoch [50/50]  Train Loss: 0.3201  Acc: 87.4% | Val Loss: 0.3512  Acc: 86.0%
 ```
 
 **Checkpoint strategy:**
@@ -538,7 +513,7 @@ docker-compose up -d
 | Stage | Base image | Purpose |
 |-------|-----------|---------|
 | `builder` | `python:3.11-slim` | Install all deps with build tools present |
-| `runtime` | `python:3.11-slim` | Copy installed packages only — no compiler |
+| `runtime` | `python:3.11-slim` | Copy installed packages only, no compiler |
 
 The `runtime` image runs as non-root user `appuser`, has no write access outside `outputs/`, and exposes `GET /health` as a Docker `HEALTHCHECK` probe (interval: 30 s, retries: 3).
 
@@ -549,7 +524,6 @@ The `runtime` image runs as non-root user `appuser`, has no write access outside
 | Image size (with OpenCV) | ~600 MB |
 | RAM at idle | ~120 MB |
 | RAM under load | ~250 MB |
-| CPU at 30 FPS webcam | ~60 % of one core |
 
 ---
 
@@ -562,7 +536,7 @@ make test
 # Coverage report (HTML)
 pytest --cov=src --cov-report=html tests/
 
-# Lint — errors and fatals only
+# Lint: errors and fatals only
 make lint
 
 # Auto-format (isort + black)
@@ -580,7 +554,7 @@ make format
 | `make serve` | Flask dev server on `:5000` |
 | `make test` | Run pytest suite |
 | `make test-cov` | Tests with HTML coverage report |
-| `make lint` | Pylint — errors and fatals |
+| `make lint` | Pylint: errors and fatals |
 | `make format` | isort + black |
 | `make docker-build` | Build Docker image |
 | `make docker-up` | `docker-compose up --build` |
@@ -591,7 +565,7 @@ make format
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
 
 ---
 

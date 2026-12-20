@@ -1,4 +1,4 @@
-# ─── Python ───────────────────────────────────────────────────────────────────
+# Python
 __pycache__/
 *.py[cod]
 *.pyo
@@ -12,20 +12,20 @@ build/
 pip-wheel-metadata/
 MANIFEST
 
-# ─── Virtual environments ─────────────────────────────────────────────────────
+# Virtual environments
 .venv/
 venv/
 env/
 ENV/
 .env/
 
-# ─── Environment / secrets ────────────────────────────────────────────────────
+# Environment / secrets
 .env
 .env.local
 .env.*.local
 !.env.example
 
-# ─── IDE / OS ─────────────────────────────────────────────────────────────────
+# IDE / OS
 .vscode/
 .idea/
 *.swp
@@ -35,7 +35,7 @@ ENV/
 Thumbs.db
 desktop.ini
 
-# ─── Testing & coverage ───────────────────────────────────────────────────────
+# Testing & coverage
 .pytest_cache/
 .coverage
 .coverage.*
@@ -48,7 +48,7 @@ coverage.xml
 nosetests.xml
 test-results.xml
 
-# ─── TensorFlow / Keras checkpoints ──────────────────────────────────────────
+# TensorFlow / Keras checkpoints
 *.ckpt
 *.ckpt.index
 *.ckpt.data-*
@@ -58,27 +58,27 @@ saved_model/
 events.out.tfevents.*
 keras_metadata.pb
 
-# ─── PyTorch checkpoints ──────────────────────────────────────────────────────
+# PyTorch checkpoints
 *.pt
 *.pth
 
-# ─── Generated outputs (models, plots, logs) ─────────────────────────────────
+# Generated outputs (models, plots, logs)
 outputs/
 
-# ─── Datasets (too large for version control) ─────────────────────────────────
+# Datasets (too large for version control)
 data/
 
-# ─── Logs ─────────────────────────────────────────────────────────────────────
+# Logs
 *.log
 logs/
 runs/
 
-# ─── Jupyter ──────────────────────────────────────────────────────────────────
+# Jupyter
 .ipynb_checkpoints/
 *.ipynb
 
-# ─── Docker ───────────────────────────────────────────────────────────────────
+# Docker
 docker-compose.override.yml
 
-# ─── Screenshots from webcam demo ─────────────────────────────────────────────
+# Screenshots from webcam demo
 screenshot_*.png
