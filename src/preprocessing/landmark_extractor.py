@@ -53,7 +53,8 @@ class LandmarkFeatures:
 # are widely-used approximations; adjust if you have a different mapping.
 LEFT_EYE_INDICES = [33, 160, 158, 133, 153, 144]
 RIGHT_EYE_INDICES = [362, 385, 387, 263, 373, 380]
-MOUTH_INDICES = [13, 14, 78, 308, 82, 312]
+# Inner-lip points in EAR order: left corner, two upper, right corner, two lower
+MOUTH_INDICES = [78, 82, 312, 308, 317, 87]
 
 
 def compute_ear(eye: np.ndarray) -> float:
