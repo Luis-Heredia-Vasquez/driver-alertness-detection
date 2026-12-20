@@ -112,6 +112,11 @@ body {
     border-left-color: var(--text-secondary);
 }
 
+.alert-normal {
+    background-color: rgba(16, 185, 129, 0.12);
+    border-left-color: #10b981;
+}
+
 .alert-drowsy {
     background-color: rgba(245, 158, 11, 0.15);
     border-left-color: var(--warning);
@@ -280,8 +285,9 @@ body {
     letter-spacing: 1px;
 }
 
-.chart-wrapper canvas {
-    flex: 1;
+.chart-body {
+    position: relative;
+    height: 200px;
 }
 
 /* Stats Panel */
