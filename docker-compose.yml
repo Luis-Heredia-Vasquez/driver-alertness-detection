@@ -1,15 +1,12 @@
 version: '3.8'
 
-# ─────────────────────────────────────────────────────────────────────────────
 # Services
-#   app    — Flask API served by gunicorn (always started)
-#   nginx  — Reverse proxy in front of app (opt-in via --profile with-nginx)
+#   app   : Flask API served by gunicorn (always started)
+#   nginx : Reverse proxy in front of app (opt-in via --profile with-nginx)
 #
 # Usage:
 #   API only:             docker-compose up -d
 #   API + Nginx on :80:   docker-compose --profile with-nginx up -d
-# ─────────────────────────────────────────────────────────────────────────────
-
 services:
 
   app:
@@ -19,7 +16,7 @@ services:
     image: driver-alertness:latest
     container_name: alertness-api
     env_file:
-      - .env                   # optional — ignored if file is absent
+      - .env                   # optional: ignored if file is absent
     environment:
       FLASK_ENV: production
       MODEL_PATH: /app/outputs/models/best_model.pt
@@ -28,9 +25,9 @@ services:
       # Use :ro if the container should never write back (e.g. read-only inference).
       - ./outputs:/app/outputs
     ports:
-      - "${PORT:-5000}:5000"
+      - "${PORT:-5000}:7860"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:5000/health"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:7860/health"]
       interval: 30s
       timeout: 10s
       start_period: 15s
