@@ -20,6 +20,11 @@ const SHIFTS = {
     long: { start: 5, hours: 11 },
 };
 const MAX_HOURS_WITHOUT_BREAK = 4.5;   // the EU driving-time rule uses 4.5 h
+// A driver can dispute an alert, but disputes never remove events or lower
+// the score. Unusually many disputes are flagged so a person can look at them.
+const DISPUTE_REVIEW_MIN = 5;          // disputes needed before a rate means anything
+const DISPUTE_REVIEW_FACTOR = 3;       // flagged above 3 times the fleet's median rate...
+const DISPUTE_REVIEW_FLOOR = 0.15;     // ...and above 15% of their alerts
 const HOUR_MS = 3600000;
 
 // Small seeded random generator so the demo is the same on every load
@@ -66,6 +71,8 @@ function makeDemoFleet({ seed = 143, now = Date.now(), days = 7, drivers = 12 } 
         const shiftType = types[d % types.length];
         const shift = SHIFTS[shiftType];
         const personal = 0.7 + rand() * 0.8;      // some people tire faster than others
+        // Most drivers dispute a few alerts; Driver 04 disputes far more, to show the review flag
+        const disputeProb = d === 3 ? 0.35 : 0.02 + rand() * 0.06;
         const driver = { id: `Driver ${String(d + 1).padStart(2, '0')}`, shiftType, shifts: [], events: [] };
         for (let day = days; day >= 0; day--) {
             if (rand() < 0.15) continue;           // day off
@@ -85,7 +92,9 @@ function makeDemoFleet({ seed = 143, now = Date.now(), days = 7, drivers = 12 } 
                 const hour = new Date(t).getHours() + new Date(t).getMinutes() / 60;
                 const rate = 0.9 * personal * circadianFactor(hour) * (1 + 0.15 * sinceBreak);   // per hour
                 if (rand() < rate / 12) {
-                    driver.events.push({ t: t + rand() * 5 * 60000, type: pickType(rand()) });
+                    const type = pickType(rand());
+                    const disputed = type !== 'microsleep' && rand() < disputeProb;
+                    driver.events.push({ t: t + rand() * 5 * 60000, type, disputed });
                 }
             }
         }
@@ -115,7 +124,10 @@ function weighted(events) {
 function fleetSummary(fleet, now) {
     const ranking = fleet.map(d => {
         const hours = d.shifts.reduce((sum, s) => sum + drivingMs(s), 0) / HOUR_MS;
+        // Disputed events still count: the score uses every event
         const score = hours > 0 ? weighted(d.events) / hours : 0;
+        const disputable = d.events.filter(e => e.type !== 'microsleep').length;
+        const disputed = d.events.filter(e => e.disputed).length;
         return {
             id: d.id,
             shiftType: d.shiftType,
@@ -124,8 +136,18 @@ function fleetSummary(fleet, now) {
             microsleeps: d.events.filter(e => e.type === 'microsleep').length,
             perHour: hours > 0 ? d.events.length / hours : 0,
             score,
+            disputed,
+            disputeRate: disputable > 0 ? disputed / disputable : 0,
+            reviewDisputes: false,
         };
     }).sort((a, b) => b.score - a.score);
+
+    const rates = ranking.map(r => r.disputeRate).sort((a, b) => a - b);
+    const medianRate = rates.length ? rates[Math.floor(rates.length / 2)] : 0;
+    for (const r of ranking) {
+        r.reviewDisputes = r.disputed >= DISPUTE_REVIEW_MIN
+            && r.disputeRate > Math.max(DISPUTE_REVIEW_FACTOR * medianRate, DISPUTE_REVIEW_FLOOR);
+    }
 
     const exposure = new Array(24).fill(0);   // driving hours that fall in each hour of the day
     const counts = Array.from({ length: 24 }, () => Object.fromEntries(EVENT_TYPES.map(t => [t, 0])));
@@ -160,7 +182,7 @@ function fleetSummary(fleet, now) {
     }
     needsBreak.sort((a, b) => b.reasons.length - a.reasons.length || b.sinceBreak - a.sinceBreak);
 
-    return { ranking, byHour, needsBreak };
+    return { ranking, byHour, needsBreak, medianDisputeRate: medianRate };
 }
 
 if (typeof module !== 'undefined' && module.exports) {

@@ -48,6 +48,9 @@ function renderRanking(ranking) {
         for (const v of [r.id, r.shiftType, r.hours.toFixed(0), r.events, r.microsleeps, r.score.toFixed(2)]) {
             tr.append(el('td', String(v)));
         }
+        const disputes = el('td', `${r.disputed} (${Math.round(r.disputeRate * 100)}%)`);
+        if (r.reviewDisputes) disputes.append(' ', el('span', 'review', 'tag-review'));
+        tr.append(disputes);
         return tr;
     }));
 }

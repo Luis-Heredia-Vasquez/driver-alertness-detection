@@ -56,3 +56,31 @@ test('a driver past 4.5 h without a break or with a microsleep needs a break', (
     assert.deepEqual(needsBreak.map(d => d.id).sort(), ['A', 'B']);
     assert.match(needsBreak.find(d => d.id === 'A').reasons[0], /5\.0 h without a break/);
 });
+
+test('microsleeps are never disputed and disputes do not change the score', () => {
+    const fleet = f.makeDemoFleet({ now: NOW });
+    for (const d of fleet) {
+        assert.ok(d.events.filter(e => e.type === 'microsleep').every(e => !e.disputed));
+    }
+    const before = f.fleetSummary(fleet, NOW).ranking.map(r => [r.id, r.score]);
+    for (const d of fleet) for (const e of d.events) e.disputed = true;
+    const after = f.fleetSummary(fleet, NOW).ranking.map(r => [r.id, r.score]);
+    assert.deepEqual(after, before);
+});
+
+test('a driver who disputes far more than the fleet is flagged for review', () => {
+    const { ranking } = f.fleetSummary(f.makeDemoFleet({ now: NOW }), NOW);
+    const flagged = ranking.filter(r => r.reviewDisputes).map(r => r.id);
+    assert.deepEqual(flagged, ['Driver 04']);
+});
+
+test('a few disputes are not enough to be flagged', () => {
+    const shift = { start: NOW - 8 * 3600000, end: NOW - 3600000, breakStart: NOW, breakEnd: NOW };
+    const events = n => Array.from({ length: 10 }, (_, i) => ({ t: shift.start + i * 60000, type: 'yawn', disputed: i < n }));
+    const fleet = [
+        { id: 'A', shiftType: 'day', shifts: [shift], events: events(4) },   // 40% but only 4
+        { id: 'B', shiftType: 'day', shifts: [shift], events: events(0) },
+        { id: 'C', shiftType: 'day', shifts: [shift], events: events(0) },
+    ];
+    assert.equal(f.fleetSummary(fleet, NOW).ranking.find(r => r.id === 'A').reviewDisputes, false);
+});

@@ -65,19 +65,31 @@ test('formatDuration', () => {
     assert.equal(formatDuration(0), '0:00');
 });
 
-test('the driver can mark the latest warning as wrong', () => {
+test('disputing a warning flags it but keeps it in the report', () => {
     const r = sampleSession();
-    const marked = r.markLastWarningWrong(12000);
-    assert.equal(marked.status, 'microsleep');
-    assert.equal(r.markLastWarningWrong(12000).status, 'drowsy');   // next one back
+    const before = r.summary();
+    const disputed = r.markLastWarningWrong(12000);
+    assert.equal(disputed.status, 'drowsy');          // the microsleep after it is skipped
     assert.equal(r.markLastWarningWrong(12000), null);
-    assert.equal(r.summary().markedWrong, 2);
-    assert.ok(r.toCSV().includes('(marked wrong by driver)'));
+    const after = r.summary();
+    assert.equal(after.disputed, 1);
+    assert.equal(after.warnings, before.warnings);
+    assert.equal(after.maxFatigue, before.maxFatigue);
+    assert.equal(r.alerts.length, 2);
+    assert.ok(r.toCSV().includes('(disputed by driver)'));
 });
 
-test('only recent warnings can be marked wrong', () => {
+test('a microsleep warning cannot be disputed', () => {
+    const r = new SessionRecorder(0);
+    r.record({ status: 'microsleep', message: 'MICROSLEEP', stats: stats(70), events: [] }, 1000);
+    assert.equal(r.disputable(2000), null);
+    assert.equal(r.markLastWarningWrong(2000), null);
+    assert.equal(r.summary().disputed, 0);
+});
+
+test('only recent warnings can be disputed', () => {
     const r = sampleSession();
-    assert.equal(r.markLastWarningWrong(11000 + 61000), null);
+    assert.equal(r.markLastWarningWrong(6000 + 61000), null);
 });
 
 test('summary text lists the numbers and says no video was recorded', () => {

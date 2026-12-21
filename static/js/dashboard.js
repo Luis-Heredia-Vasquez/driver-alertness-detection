@@ -273,15 +273,13 @@ class DashboardManager {
     markWrong() {
         if (!this.recorder) return;
         const a = this.recorder.markLastWarningWrong(Date.now());
-        if (a) this.log(`Marked as wrong: ${a.message}`);
+        if (a) this.log(`Disputed: ${a.message}`);
         this.updateWrongButton(Date.now());
     }
 
-    // Offer "This alert was wrong" for a minute after a warning that is not yet marked
+    // Offer "This alert was wrong" for a minute after a warning that can be disputed
     updateWrongButton(now) {
-        const r = this.recorder;
-        const last = r && r.alerts.length ? r.alerts[r.alerts.length - 1] : null;
-        this.wrongBtn.hidden = !(this.isMonitoring && last && !last.wrong && now - last.t <= 60000);
+        this.wrongBtn.hidden = !(this.isMonitoring && this.recorder && this.recorder.disputable(now));
     }
 
     setSuggestion(text) {
@@ -634,7 +632,7 @@ class DashboardManager {
         const items = [
             ['Duration', formatDuration(s.durationMs)],
             ['Warnings', s.warnings],
-            ['Marked wrong', s.markedWrong],
+            ['Disputed (still counted)', s.disputed],
             ['Avg PERCLOS', pct(s.avgPerclos)],
             ['Avg fatigue', num(s.avgFatigue)],
             ['Max fatigue', num(s.maxFatigue)],
@@ -655,7 +653,7 @@ class DashboardManager {
         this.reportTimelineEl.innerHTML = r.timelineSVG();   // built from our own numbers; messages are escaped
         this.reportWarningsEl.replaceChildren(...r.alerts.map(a => {
             const li = document.createElement('li');
-            li.textContent = `${formatDuration(a.t - r.start)}  ${a.message}${a.wrong ? ' (marked wrong)' : ''}`;
+            li.textContent = `${formatDuration(a.t - r.start)}  ${a.message}${a.disputed ? ' (disputed by driver)' : ''}`;
             return li;
         }));
         this.reportEl.hidden = false;

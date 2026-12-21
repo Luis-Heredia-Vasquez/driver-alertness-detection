@@ -6,6 +6,8 @@
 
 const SAMPLE_EVERY_MS = 5000;
 const REPORT_STATUSES = new Set(['drowsy', 'alert', 'microsleep', 'distracted']);
+// Microsleeps are too serious to be dismissed by the driver
+const DISPUTABLE = new Set(['drowsy', 'alert', 'distracted']);
 const STATUS_COLORS = {
     drowsy: '#f59e0b',
     alert: '#ef4444',
@@ -43,20 +45,29 @@ class SessionRecorder {
         }
     }
 
-    /**
-     * The driver says the latest warning (within windowMs) was wrong. Kept in
-     * the report so false alarms can be counted and the rules tuned.
-     */
-    markLastWarningWrong(now, windowMs = 60000) {
+    /** The warning the driver could dispute right now, or null. */
+    disputable(now, windowMs = 60000) {
         for (let i = this.alerts.length - 1; i >= 0; i--) {
             const a = this.alerts[i];
             if (now - a.t > windowMs) break;
-            if (!a.wrong) {
-                a.wrong = true;
-                return a;
-            }
+            if (DISPUTABLE.has(a.status) && !a.disputed) return a;
         }
         return null;
+    }
+
+    /**
+     * The driver says the latest warning (within windowMs) was wrong. This only
+     * adds a "disputed" flag: the warning stays in the report, its events stay
+     * in the fatigue score, and microsleeps cannot be disputed at all, so the
+     * button cannot be used to hide fatigue.
+     */
+    markLastWarningWrong(now, windowMs = 60000) {
+        const a = this.disputable(now, windowMs);
+        if (a) {
+            a.disputed = true;
+            a.disputedAt = now;
+        }
+        return a;
     }
 
     summary() {
@@ -70,7 +81,7 @@ class SessionRecorder {
         return {
             durationMs: this.end - this.start,
             warnings: this.alerts.length,
-            markedWrong: this.alerts.filter(a => a.wrong).length,
+            disputed: this.alerts.filter(a => a.disputed).length,
             byStatus,
             avgPerclos: mean(this.samples.map(s => s.perclos)),
             avgFatigue: mean(fatigue),
@@ -94,7 +105,7 @@ class SessionRecorder {
                 s.blinkRate === null ? '' : s.blinkRate.toFixed(1)]);
         }
         for (const a of this.alerts) {
-            const detail = `${a.status}: ${a.message}${a.wrong ? ' (marked wrong by driver)' : ''}`;
+            const detail = `${a.status}: ${a.message}${a.disputed ? ' (disputed by driver)' : ''}`;
             rows.push([a.t, sec(a.t), 'warning', detail, '', '', '']);
         }
         for (const e of this.events) {
@@ -116,7 +127,7 @@ class SessionRecorder {
         const lines = [
             `Driver alertness session, ${startDate.toLocaleString()}`,
             `Duration: ${formatDuration(s.durationMs)}`,
-            `Warnings: ${s.warnings}${s.markedWrong ? ` (${s.markedWrong} marked wrong by the driver)` : ''}`,
+            `Warnings: ${s.warnings}${s.disputed ? ` (${s.disputed} disputed by the driver, still counted)` : ''}`,
             `Microsleeps: ${s.microsleeps}, eyes closed over 0.5 s: ${s.longClosures}`,
             `Head nods: ${s.nods}, yawns: ${s.yawns}`,
             `Average PERCLOS: ${pct(s.avgPerclos)}`,

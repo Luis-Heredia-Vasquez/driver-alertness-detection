@@ -44,12 +44,13 @@
             <div class="table-scroll">
                 <table class="fleet-table">
                     <thead>
-                        <tr><th>Driver</th><th>Shift</th><th>Driving hours</th><th>Events</th><th>Microsleeps</th><th>Score</th></tr>
+                        <tr><th>Driver</th><th>Shift</th><th>Driving hours</th><th>Events</th><th>Microsleeps</th><th>Score</th><th>Disputed</th></tr>
                     </thead>
                     <tbody id="ranking"></tbody>
                 </table>
             </div>
             <p class="fleet-note">Score: weighted events per driving hour (microsleep 5, eyes closed over 0.5 s 2, head nod 2, yawn 1, distraction 1). It is meant for planning shifts and breaks, not for ranking people as good or bad drivers. Night and long shifts score higher because of the time of day, not the person.</p>
+            <p class="fleet-note">Disputed: alerts the driver marked as wrong. A dispute never deletes an event or lowers the score, and microsleeps cannot be disputed. Drivers who dispute far more than the rest of the fleet (at least 5 disputes, over 15% of their alerts and over 3 times the fleet's typical rate) are marked "review", so a supervisor can look at those alerts. It could be a driver hiding fatigue, or a camera that is badly placed.</p>
         </section>
 
         <section class="report-panel">
@@ -57,7 +58,7 @@
             <ul class="fleet-list">
                 <li>Only events are sent (type and time, for example "microsleep, 2:40 am"). Video stays on the phone and is never recorded.</li>
                 <li>Drivers are told what is collected and agree to it before monitoring starts. Personal data laws such as Peru's Ley 29733 require this consent.</li>
-                <li>Drivers see the same data the company sees and can mark an alert as wrong.</li>
+                <li>Drivers see the same data the company sees and can dispute an alert. The dispute is recorded next to the alert, which stays.</li>
                 <li>The data is used to plan shifts and breaks. If it is used to punish drivers, they stop using it.</li>
             </ul>
         </section>

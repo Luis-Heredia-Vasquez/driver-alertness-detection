@@ -49,7 +49,7 @@ The live dashboard runs face tracking in the browser with the [MediaPipe Face La
 - Fatigue score from 0 to 100 that combines PERCLOS (30%), nods (20%), yawns (15%), long eye closures and microsleeps (15%), blink rate (10%) and slow blinks (10%) over the last 5 minutes, smoothed over about 10 s; 60 or more is reported as drowsy
 - Session report when you press Stop: summary, fatigue timeline with each warning, CSV download and a print view for saving as PDF
 - Suggested action when fatigue builds up: plan a break (moderate) or stop and rest (high score or any microsleep)
-- "This alert was wrong" button; marked warnings are counted in the report and the CSV, so false alarms can be measured
+- "This alert was wrong" button. A dispute only adds a flag: the warning stays in the report and CSV, its events still count in the fatigue score, and microsleeps cannot be disputed. The fleet demo flags drivers who dispute far more than the rest for review
 - Share report: the phone's share sheet (CSV plus a text summary) or an email draft. Nothing is sent unless the driver chooses to
 - First-run guide (camera placement, calibration, what each warning means) and a disclaimer that this is not a certified safety device
 - Fleet dashboard demo (`fleet.html`) with 12 generated drivers: who needs a break now, fatigue events per driving hour by time of day, and a ranking by weighted events. It shows how a fleet version would work with events only (no video), driver consent, and the data used for shift planning rather than discipline
