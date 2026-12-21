@@ -54,6 +54,7 @@ body {
 
 .header-controls {
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
 }
 
@@ -110,6 +111,31 @@ body {
 .alert-idle {
     background-color: rgba(100, 116, 139, 0.2);
     border-left-color: var(--text-secondary);
+}
+
+.alert-calibrating,
+.alert-searching {
+    background-color: rgba(0, 212, 255, 0.08);
+    border-left-color: var(--accent-primary);
+}
+
+.alert-distracted {
+    background-color: rgba(239, 68, 68, 0.2);
+    border-left-color: var(--danger);
+    animation: alertPulse 0.8s infinite;
+}
+
+.notice {
+    margin: -10px 0 20px;
+    padding: 8px 15px;
+    border-radius: 4px;
+    background-color: rgba(245, 158, 11, 0.12);
+    color: var(--warning);
+    font-size: 13px;
+}
+
+.notice[hidden] {
+    display: none;
 }
 
 .alert-normal {

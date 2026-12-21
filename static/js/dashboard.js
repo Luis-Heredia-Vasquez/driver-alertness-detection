@@ -1,62 +1,55 @@
 /**
  * Driver Alertness Monitoring Dashboard
- * Real-time webcam feed with facial landmark detection and alertness analysis
+ * Streams webcam frames to /predict, draws the eye landmarks and decides
+ * when to warn the driver (rules live in alert_logic.js).
  */
+
+const CAPTURE_WIDTH = 320;      // frames are downscaled before upload; FaceMesh doesn't need more
+const CAPTURE_INTERVAL_MS = 100;
+const SERVER_ERROR_LIMIT = 5;
 
 class DashboardManager {
     constructor() {
         this.isMonitoring = false;
+        this.paused = false;
         this.video = null;
-        this.canvas = null;
-        this.ctx = null;
+        this.stream = null;
         this.drawRaf = null;
+        this.captureTimer = null;
+        this.requestInFlight = false;
+        this.serverErrors = 0;
         this.lastResult = null;
-        this.frameCount = 0;
-        this.lastFrameTime = Date.now();
-        this.fps = 0;
 
-        // earHistory kept for alert logic; charts manage their own labels/data
-        this.earHistory = [];
-        this.maxHistorySize = 300;
+        this.monitor = new AlertMonitor();
+        this.sound = new AlertSound();
 
         // Statistics
         this.sessionStart = null;
         this.alertCount = 0;
         this.confidenceValues = [];
         this.perclosValues = [];
-        this.lastAlertStatus = 'idle';
+        this.processedFrames = 0;
+        this.lastFpsTime = Date.now();
+        this.lastStatus = 'idle';
 
-        // Chart instances
-        this.earChart = null;
-        this.confidenceChart = null;
-
-        // Alert settings. Everything is time based, so it works at any frame rate.
-        this.calibrationMs = 3000;        // learn this user's open-eye EAR first
-        this.closedRatio = 0.7;           // eyes count as closed below 70% of that baseline
-        this.minEarThreshold = 0.12;
-        this.maxEarThreshold = 0.22;
-        this.earThreshold = 0.18;         // replaced after calibration
-        this.eyesClosedAlertMs = 500;     // longer than a normal blink
-        this.microsleepMs = 1500;
-        this.perclosWindowMs = 30000;
-        this.drowsyPerclos = 0.2;         // eyes closed 20% of the last 30 s
-        this.yawnMar = 0.5;
-        this.yawnMs = 1500;
-        this.resetAlertState();
+        // Offscreen canvas used to grab clean frames (without the overlay)
+        this.captureCanvas = document.createElement('canvas');
 
         this.initializeUI();
     }
 
     initializeUI() {
-        this.video = null; // created dynamically in start()
         this.canvas = document.getElementById('overlay');
         this.ctx = this.canvas.getContext('2d');
 
         this.startBtn = document.getElementById('startBtn');
         this.stopBtn = document.getElementById('stopBtn');
+        this.recalibrateBtn = document.getElementById('recalibrateBtn');
+        this.muteBtn = document.getElementById('muteBtn');
         this.alertBanner = document.getElementById('alertBanner');
         this.alertStatus = document.getElementById('alertStatus');
         this.alertMessage = document.getElementById('alertMessage');
+        this.noticeEl = document.getElementById('notice');
         this.fpsCounter = document.getElementById('fpsCounter');
         this.frameCounter = document.getElementById('frameCounter');
 
@@ -74,11 +67,21 @@ class DashboardManager {
 
         this.startBtn.addEventListener('click', () => this.start());
         this.stopBtn.addEventListener('click', () => this.stop());
+        this.recalibrateBtn.addEventListener('click', () => this.recalibrate());
+        this.muteBtn.addEventListener('click', () => this.toggleMute());
+        document.addEventListener('visibilitychange', () => this.onVisibilityChange());
+        this.updateMuteButton();
 
         this.initializeCharts();
     }
 
     initializeCharts() {
+        // Charts are a nice extra: if the Chart.js CDN is blocked, monitoring still works
+        if (typeof Chart === 'undefined') {
+            this.log('Chart.js did not load; charts are disabled');
+            this.earChart = this.confidenceChart = null;
+            return;
+        }
         const commonOptions = {
             animation: false,
             responsive: true,
@@ -92,338 +95,344 @@ class DashboardManager {
                 }
             }
         };
-
-        const earCtx = document.getElementById('earChart').getContext('2d');
-        this.earChart = new Chart(earCtx, {
-            type: 'line',
-            data: {
-                labels: [],
-                datasets: [
-                    {
-                        label: 'Left EAR',
-                        data: [],
-                        borderColor: '#00d4ff',
-                        borderWidth: 2,
-                        pointRadius: 0,
-                        tension: 0.4,
-                        fill: false
-                    },
-                    {
-                        label: 'Right EAR',
-                        data: [],
-                        borderColor: '#7c3aed',
-                        borderWidth: 2,
-                        pointRadius: 0,
-                        tension: 0.4,
-                        fill: false
-                    },
-                ]
-            },
-            options: {
-                ...commonOptions,
-                scales: {
-                    x: { display: false },
-                    y: { min: 0, max: 0.5 }
-                }
-            }
+        const line = (label, color) => ({
+            label, data: [], borderColor: color, borderWidth: 2, pointRadius: 0, tension: 0.4, fill: false
         });
 
-        const confCtx = document.getElementById('confidenceChart').getContext('2d');
-        this.confidenceChart = new Chart(confCtx, {
+        this.earChart = new Chart(document.getElementById('earChart').getContext('2d'), {
             type: 'line',
-            data: {
-                labels: [],
-                datasets: [
-                    {
-                        label: 'Confidence',
-                        data: [],
-                        borderColor: '#10b981',
-                        borderWidth: 2,
-                        pointRadius: 0,
-                        tension: 0.4,
-                        fill: false
-                    }
-                ]
-            },
-            options: {
-                ...commonOptions,
-                scales: {
-                    x: { display: false },
-                    y: { min: 0, max: 1.0 }
-                }
-            }
+            data: { labels: [], datasets: [line('Left EAR', '#00d4ff'), line('Right EAR', '#7c3aed')] },
+            options: { ...commonOptions, scales: { x: { display: false }, y: { min: 0, max: 0.5 } } }
+        });
+
+        this.confidenceChart = new Chart(document.getElementById('confidenceChart').getContext('2d'), {
+            type: 'line',
+            data: { labels: [], datasets: [line('Tracking confidence', '#10b981')] },
+            options: { ...commonOptions, scales: { x: { display: false }, y: { min: 0, max: 1.0 } } }
         });
     }
 
     async start() {
-        try {
-            this.log('Starting monitoring...');
+        if (this.isMonitoring) return;
+        this.sound.unlock();   // must happen inside the click handler
 
-            // Create video element in JS — does not need to be in the DOM
-            const video = document.createElement('video');
-            video.autoplay = true;
-            video.playsInline = true;
-            video.muted = true;
-            this.video = video;
-
-            navigator.mediaDevices.getUserMedia({ video: true }).then(stream => {
-                video.srcObject = stream;
-                video.play();
-                video.addEventListener('playing', () => {
-                    this.canvas.width = video.videoWidth || 640;
-                    this.canvas.height = video.videoHeight || 480;
-                    this.log(`Video playing at ${this.canvas.width}x${this.canvas.height}`);
-
-                    const drawFrame = () => {
-                        if (!this.isMonitoring) return;
-                        this.ctx.drawImage(video, 0, 0, this.canvas.width, this.canvas.height);
-                        if (this.lastResult) this.drawOverlay(this.lastResult);
-                        this.drawRaf = requestAnimationFrame(drawFrame);
-                    };
-                    drawFrame();
-                });
-            }).catch(err => {
-                this.log(`Camera error: ${err.message}`);
-                alert('Failed to access webcam: ' + err.message);
-            });
-
-            this.isMonitoring = true;
-            this.sessionStart = Date.now();
-            this.alertCount = 0;
-            this.confidenceValues = [];
-            this.perclosValues = [];
-            this.earHistory = [];
-            this.lastResult = null;
-            this.resetAlertState();
-
-            // Clear chart data for fresh session
-            this.earChart.data.labels = [];
-            this.earChart.data.datasets.forEach(ds => { ds.data = []; });
-            this.confidenceChart.data.labels = [];
-            this.confidenceChart.data.datasets.forEach(ds => { ds.data = []; });
-
-            this.startBtn.disabled = true;
-            this.stopBtn.disabled = false;
-
-            this.captureLoop();
-            this.updateStatsLoop();
-        } catch (err) {
-            this.log(`Error: ${err.message}`);
-            alert('Failed to access webcam: ' + err.message);
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            this.showError('This browser cannot use the camera here. Open the page over HTTPS in Chrome, Edge, Firefox or Safari.');
+            return;
         }
+
+        this.startBtn.disabled = true;
+        this.setBanner('idle', 'STARTING', 'Waiting for camera permission...');
+
+        let stream;
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({
+                video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }
+            });
+        } catch (err) {
+            this.startBtn.disabled = false;
+            this.showError(this.cameraErrorMessage(err));
+            return;
+        }
+
+        this.stream = stream;
+        const video = document.createElement('video');
+        video.autoplay = true;
+        video.playsInline = true;
+        video.muted = true;
+        video.srcObject = stream;
+        this.video = video;
+
+        // Camera unplugged or taken by another app mid-session
+        stream.getVideoTracks().forEach(track => {
+            track.addEventListener('ended', () => {
+                this.stop();
+                this.showError('The camera disconnected. Plug it back in and press Start.');
+            });
+        });
+
+        try {
+            await video.play();
+        } catch (err) {
+            this.log(`Video play error: ${err.message}`);
+        }
+
+        this.canvas.width = video.videoWidth || 640;
+        this.canvas.height = video.videoHeight || 480;
+        this.log(`Camera started at ${this.canvas.width}x${this.canvas.height}`);
+
+        this.isMonitoring = true;
+        this.paused = document.hidden;
+        this.sessionStart = Date.now();
+        this.alertCount = 0;
+        this.confidenceValues = [];
+        this.perclosValues = [];
+        this.serverErrors = 0;
+        this.lastResult = null;
+        this.lastStatus = 'idle';
+        this.monitor.recalibrate();
+        this.clearCharts();
+
+        this.stopBtn.disabled = false;
+        this.recalibrateBtn.disabled = false;
+
+        this.drawLoop();
+        this.captureLoop();
+        this.updateStatsLoop();
     }
 
     stop() {
+        if (!this.isMonitoring) return;
         this.isMonitoring = false;
-        if (this.drawRaf) {
-            cancelAnimationFrame(this.drawRaf);
-            this.drawRaf = null;
+        cancelAnimationFrame(this.drawRaf);
+        clearTimeout(this.captureTimer);
+        this.sound.stopAlarm();
+        if (this.stream) {
+            this.stream.getTracks().forEach(t => t.stop());
+            this.stream = null;
         }
-        if (this.video.srcObject) {
-            this.video.srcObject.getTracks().forEach(t => t.stop());
-            this.video.srcObject = null;
-        }
+        this.video = null;
         this.startBtn.disabled = false;
         this.stopBtn.disabled = true;
-        this.setAlertStatus('idle', 'System stopped');
+        this.recalibrateBtn.disabled = true;
+        this.setNotice([]);
+        this.setBanner('idle', 'IDLE', 'System stopped');
+        this.lastStatus = 'idle';
         this.log('Monitoring stopped');
     }
 
-    // Runs at 10 Hz — captures and sends every frame to the backend
-    captureLoop = async () => {
+    recalibrate() {
         if (!this.isMonitoring) return;
+        this.monitor.recalibrate();
+        this.sound.stopAlarm();
+        this.log('Recalibrating');
+    }
 
-        try {
-            const imageData = this.canvas.toDataURL('image/jpeg', 0.8);
-            this.sendPredictionRequest(imageData);
+    toggleMute() {
+        this.sound.setMuted(!this.sound.muted);
+        this.updateMuteButton();
+    }
 
-            this.frameCount++;
-            const now = Date.now();
-            const elapsed = now - this.lastFrameTime;
-            if (elapsed >= 1000) {
-                this.fps = (this.frameCount * 1000) / elapsed;
-                this.fpsCounter.textContent = `FPS: ${this.fps.toFixed(1)}`;
-                this.frameCounter.textContent = `Frames: ${this.frameCount}`;
-                this.frameCount = 0;
-                this.lastFrameTime = now;
-            }
-        } catch (err) {
-            this.log(`Capture error: ${err.message}`);
+    updateMuteButton() {
+        this.muteBtn.textContent = this.sound.muted ? 'Sound: Off' : 'Sound: On';
+        this.muteBtn.setAttribute('aria-pressed', String(this.sound.muted));
+    }
+
+    // Browsers throttle timers in hidden tabs, so pause instead of judging stale frames
+    onVisibilityChange() {
+        if (!this.isMonitoring) return;
+        if (document.hidden) {
+            this.paused = true;
+            this.sound.stopAlarm();
+            this.setBanner('idle', 'PAUSED', 'Monitoring pauses while this tab is hidden');
+            this.lastStatus = 'idle';
+            this.log('Paused: tab hidden');
+        } else {
+            this.paused = false;
+            this.monitor.resetTimers();
+            this.log('Resumed');
         }
+    }
 
-        setTimeout(this.captureLoop, 100);
+    cameraErrorMessage(err) {
+        switch (err && err.name) {
+            case 'NotAllowedError':
+            case 'SecurityError':
+                return 'Camera permission was denied. Allow the camera in the address bar, then press Start again.';
+            case 'NotFoundError':
+            case 'OverconstrainedError':
+                return 'No camera was found. Connect a webcam and press Start again.';
+            case 'NotReadableError':
+            case 'AbortError':
+                return 'The camera is busy. Close other apps using it (Zoom, Teams, another tab) and try again.';
+            default:
+                return `Could not start the camera: ${err ? err.message : 'unknown error'}`;
+        }
+    }
+
+    drawLoop = () => {
+        if (!this.isMonitoring || !this.video) return;
+        this.ctx.drawImage(this.video, 0, 0, this.canvas.width, this.canvas.height);
+        if (this.lastResult) this.drawOverlay(this.lastResult);
+        if (this.paused) this.drawPausedOverlay();
+        this.drawRaf = requestAnimationFrame(this.drawLoop);
     };
 
-    async sendPredictionRequest(imageData) {
+    // One request at a time: a slow server gets fewer frames instead of a growing queue
+    captureLoop = () => {
+        if (!this.isMonitoring) return;
+        if (!this.paused && !this.requestInFlight && this.video && this.video.readyState >= 2) {
+            this.sendFrame(this.grabFrame());
+        }
+        this.captureTimer = setTimeout(this.captureLoop, CAPTURE_INTERVAL_MS);
+    };
+
+    grabFrame() {
+        const vw = this.video.videoWidth || 640;
+        const vh = this.video.videoHeight || 480;
+        const scale = Math.min(1, CAPTURE_WIDTH / vw);
+        this.captureCanvas.width = Math.round(vw * scale);
+        this.captureCanvas.height = Math.round(vh * scale);
+        this.captureCanvas.getContext('2d').drawImage(this.video, 0, 0, this.captureCanvas.width, this.captureCanvas.height);
+        return this.captureCanvas.toDataURL('image/jpeg', 0.7);
+    }
+
+    async sendFrame(imageData) {
+        this.requestInFlight = true;
         try {
             const response = await fetch('/predict', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ data: imageData })
             });
-
-            if (!response.ok) {
-                this.log(`Server error: ${response.status}`);
-                return;
-            }
-
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const result = await response.json();
-            this.processPredictionResult(result);
+            this.serverErrors = 0;
+            if (this.isMonitoring && !this.paused) this.processResult(result);
         } catch (err) {
+            this.serverErrors++;
             this.log(`Prediction error: ${err.message}`);
+            if (this.serverErrors === SERVER_ERROR_LIMIT) {
+                this.sound.stopAlarm();
+                this.setBanner('idle', 'NO SERVER', 'The analysis server is not responding. Retrying...');
+                this.lastStatus = 'idle';
+            }
+        } finally {
+            this.requestInFlight = false;
         }
     }
 
-    resetAlertState() {
-        this.calibrationStart = null;
-        this.calibrationSamples = [];
-        this.calibrated = false;
-        this.earThreshold = 0.18;
-        this.closedSince = null;
-        this.yawnSince = null;
-        this.closedHistory = [];          // {t, closed} for PERCLOS
-    }
+    processResult(result) {
+        this.lastResult = result;
+        this.countFrame();
 
-    processPredictionResult(result) {
+        if (result.landmarks_available === false) {
+            this.setBanner('idle', 'UNAVAILABLE', 'Face tracking is not installed on the server.');
+            return;
+        }
+
         const earLeft = result.ear_left || 0;
         const earRight = result.ear_right || 0;
-        const mar = result.mar || 0;
-        const avgEar = (earLeft + earRight) / 2;
         const confidence = result.confidence || 0;
+        this.earLeftEl.textContent = result.face_detected ? earLeft.toFixed(3) : '--';
+        this.earRightEl.textContent = result.face_detected ? earRight.toFixed(3) : '--';
+        this.marEl.textContent = result.face_detected ? (result.mar || 0).toFixed(3) : '--';
 
-        this.earLeftEl.textContent = earLeft.toFixed(3);
-        this.earRightEl.textContent = earRight.toFixed(3);
-        this.marEl.textContent = mar.toFixed(3);
-        this.lastResult = result;
-
-        const faceFound = Boolean(result.landmarks_left_eye) && avgEar > 0;
-        if (!faceFound) {
-            this.closedSince = null;
-            this.yawnSince = null;
-            this.showStatus('idle', 'No face detected');
-            return;
+        if (result.face_detected) {
+            this.confidenceValues.push(confidence);
+            this.updateCharts(earLeft, earRight, confidence);
         }
 
-        this.earHistory.push(avgEar);
-        this.confidenceValues.push(confidence);
-        if (this.earHistory.length > this.maxHistorySize) {
-            this.earHistory.shift();
+        const decision = this.monitor.update(result, Date.now());
+        if (this.monitor.calibrated) {
+            this.perclosEl.textContent = (decision.perclos * 100).toFixed(1) + '%';
+            if (result.face_detected) this.perclosValues.push(decision.perclos);
         }
-        this.updateCharts(earLeft, earRight, confidence);
-
-        const now = Date.now();
-        if (!this.calibrated) {
-            this.calibrate(avgEar, now);
-            return;
-        }
-        this.updateAlertStatus(avgEar, mar, now);
+        this.setNotice(decision.notices);
+        this.applyStatus(decision.status, decision.message);
     }
 
-    // Learn the user's normal open-eye EAR, since it varies with face shape, glasses and camera angle
-    calibrate(avgEar, now) {
-        if (this.calibrationStart === null) this.calibrationStart = now;
-        this.calibrationSamples.push(avgEar);
-        if (now - this.calibrationStart < this.calibrationMs) {
-            this.showStatus('idle', 'Calibrating: look at the camera with your eyes open');
-            return;
+    applyStatus(status, message) {
+        if (status !== this.lastStatus) {
+            this.playSoundFor(status);
+            if (AlertMonitor.isAlarm(status) && !AlertMonitor.isAlarm(this.lastStatus)) {
+                this.alertCount++;
+            }
+            this.log(`Status: ${status}`);
         }
-        const sorted = [...this.calibrationSamples].sort((a, b) => a - b);
-        const baseline = sorted[Math.floor(sorted.length / 2)];
-        const threshold = baseline * this.closedRatio;
-        this.earThreshold = Math.min(this.maxEarThreshold, Math.max(this.minEarThreshold, threshold));
-        this.calibrated = true;
-        this.log(`Calibrated: open-eye EAR ${baseline.toFixed(3)}, closed below ${this.earThreshold.toFixed(3)}`);
+        this.lastStatus = status;
+        this.setBanner(status, status.toUpperCase(), message);
     }
 
-    updateAlertStatus(avgEar, mar, now) {
-        const closed = avgEar < this.earThreshold;
-
-        this.closedHistory.push({ t: now, closed });
-        while (this.closedHistory.length && now - this.closedHistory[0].t > this.perclosWindowMs) {
-            this.closedHistory.shift();
-        }
-        const span = now - this.closedHistory[0].t;
-        const perclos = span >= 5000
-            ? this.closedHistory.filter(f => f.closed).length / this.closedHistory.length
-            : 0;
-        this.perclosEl.textContent = (perclos * 100).toFixed(1) + '%';
-        this.perclosValues.push(perclos);
-
-        this.closedSince = closed ? (this.closedSince ?? now) : null;
-        this.yawnSince = mar > this.yawnMar ? (this.yawnSince ?? now) : null;
-        const closedMs = this.closedSince === null ? 0 : now - this.closedSince;
-        const yawnMs = this.yawnSince === null ? 0 : now - this.yawnSince;
-
-        if (closedMs >= this.microsleepMs) {
-            this.showStatus('microsleep', '⚠️ MICROSLEEP DETECTED - WAKE UP!');
-        } else if (closedMs >= this.eyesClosedAlertMs) {
-            this.showStatus('alert', '⚠️ ALERT - Eyes Closed');
-        } else if (perclos >= this.drowsyPerclos) {
-            this.showStatus('drowsy', `⚠️ DROWSY - Eyes closed ${(perclos * 100).toFixed(0)}% of the last 30 s`);
-        } else if (yawnMs >= this.yawnMs) {
-            this.showStatus('drowsy', '⚠️ DROWSY - Yawning');
-        } else {
-            this.showStatus('normal', '✓ Normal - Eyes Open');
-        }
+    playSoundFor(status) {
+        this.sound.stopAlarm();
+        if (status === 'microsleep') this.sound.startAlarm(true);
+        else if (status === 'distracted') this.sound.startAlarm(false);
+        else if (status === 'alert') this.sound.beep();
+        else if (status === 'drowsy') this.sound.chime();
     }
 
-    showStatus(status, message) {
-        if (status === this.lastAlertStatus && message === this.alertMessage.textContent) return;
-        const isAlarm = s => s === 'alert' || s === 'microsleep';
-        if (isAlarm(status) && !isAlarm(this.lastAlertStatus)) {
-            this.alertCount++;
-        }
-        this.lastAlertStatus = status;
-        this.setAlertStatus(status, message);
-    }
-
-    setAlertStatus(status, message) {
-        this.alertBanner.className = `alert-banner alert-${status}`;
-        this.alertStatus.textContent = status.toUpperCase();
+    setBanner(cssStatus, label, message) {
+        this.alertBanner.className = `alert-banner alert-${cssStatus}`;
+        this.alertStatus.textContent = label;
         this.alertMessage.textContent = message;
         this.alertCountEl.textContent = this.alertCount;
     }
 
+    showError(message) {
+        this.setBanner('alert', 'ERROR', message);
+        this.log(message);
+    }
+
+    setNotice(notices) {
+        this.noticeEl.textContent = notices.join(' · ');
+        this.noticeEl.hidden = notices.length === 0;
+    }
+
+    countFrame() {
+        this.processedFrames++;
+        const now = Date.now();
+        const elapsed = now - this.lastFpsTime;
+        if (elapsed >= 1000) {
+            this.fpsCounter.textContent = `FPS: ${(this.processedFrames * 1000 / elapsed).toFixed(1)}`;
+            this.frameCounter.textContent = `Frames: ${this.confidenceValues.length}`;
+            this.processedFrames = 0;
+            this.lastFpsTime = now;
+        }
+    }
+
+    clearCharts() {
+        for (const chart of [this.earChart, this.confidenceChart]) {
+            if (!chart) continue;
+            chart.data.labels = [];
+            chart.data.datasets.forEach(ds => { ds.data = []; });
+            chart.update();
+        }
+    }
+
     updateCharts(earLeft, earRight, confidence) {
         const label = new Date().toLocaleTimeString();
-
-        this.earChart.data.labels.push(label);
-        this.earChart.data.datasets[0].data.push(earLeft);
-        this.earChart.data.datasets[1].data.push(earRight);
-        if (this.earChart.data.labels.length > 60) {
-            this.earChart.data.labels.shift();
-            this.earChart.data.datasets.forEach(d => d.data.shift());
-        }
-        this.earChart.update();
-
-        this.confidenceChart.data.labels.push(label);
-        this.confidenceChart.data.datasets[0].data.push(confidence);
-        if (this.confidenceChart.data.labels.length > 60) {
-            this.confidenceChart.data.labels.shift();
-            this.confidenceChart.data.datasets.forEach(d => d.data.shift());
-        }
-        this.confidenceChart.update();
+        const push = (chart, values) => {
+            if (!chart) return;
+            chart.data.labels.push(label);
+            values.forEach((v, i) => chart.data.datasets[i].data.push(v));
+            if (chart.data.labels.length > 60) {
+                chart.data.labels.shift();
+                chart.data.datasets.forEach(d => d.data.shift());
+            }
+            chart.update();
+        };
+        push(this.earChart, [earLeft, earRight]);
+        push(this.confidenceChart, [confidence]);
     }
 
     drawOverlay(result) {
         const W = this.canvas.width;
         const H = this.canvas.height;
         const ctx = this.ctx;
+        const threshold = this.monitor.earThreshold;
+
+        if (!result.face_detected) {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+            ctx.fillRect(5, 5, 170, 26);
+            ctx.font = 'bold 13px "Courier New"';
+            ctx.fillStyle = '#f59e0b';
+            ctx.fillText('No face detected', 10, 23);
+            return;
+        }
+
         const earLeft = result.ear_left || 0;
         const earRight = result.ear_right || 0;
 
-        // Draw eye landmark polygons and dots
         const drawEyeRegion = (pts, ear) => {
             if (!pts || pts.length === 0) return;
-            const belowThreshold = ear < this.earThreshold;
-
             ctx.beginPath();
             ctx.moveTo(pts[0][0] * W, pts[0][1] * H);
             for (let i = 1; i < pts.length; i++) {
                 ctx.lineTo(pts[i][0] * W, pts[i][1] * H);
             }
             ctx.closePath();
-            ctx.strokeStyle = belowThreshold ? '#ef4444' : '#00d4ff';
+            ctx.strokeStyle = ear < threshold ? '#ef4444' : '#00d4ff';
             ctx.lineWidth = 2;
             ctx.stroke();
 
@@ -434,78 +443,76 @@ class DashboardManager {
                 ctx.fill();
             }
         };
+        drawEyeRegion(result.landmarks_left_eye, earLeft);
+        drawEyeRegion(result.landmarks_right_eye, earRight);
 
-        if (result.landmarks_left_eye)  drawEyeRegion(result.landmarks_left_eye,  earLeft);
-        if (result.landmarks_right_eye) drawEyeRegion(result.landmarks_right_eye, earRight);
-
-        // EAR gauge bar at bottom-left: shows current avg EAR vs threshold
+        // EAR gauge at the bottom right (the FPS counter sits bottom left):
+        // current average EAR against the closed-eye threshold
         const avgEar = (earLeft + earRight) / 2;
-        const gaugeX = 10;
+        const gaugeX = W - 260;
         const gaugeY = H - 24;
         const gaugeW = 130;
-        const earFrac   = Math.min(avgEar / 0.5, 1.0);
-        const threshFrac = Math.min(this.earThreshold / 0.5, 1.0);
-
         ctx.fillStyle = 'rgba(0,0,0,0.55)';
         ctx.fillRect(gaugeX - 2, gaugeY - 2, gaugeW + 4, 16);
-        ctx.fillStyle = avgEar < this.earThreshold ? '#ef4444' : '#10b981';
-        ctx.fillRect(gaugeX, gaugeY, gaugeW * earFrac, 12);
+        ctx.fillStyle = avgEar < threshold ? '#ef4444' : '#10b981';
+        ctx.fillRect(gaugeX, gaugeY, gaugeW * Math.min(avgEar / 0.5, 1.0), 12);
         ctx.fillStyle = '#ef4444';
-        ctx.fillRect(gaugeX + gaugeW * threshFrac - 1, gaugeY - 2, 2, 16);
+        ctx.fillRect(gaugeX + gaugeW * Math.min(threshold / 0.5, 1.0) - 1, gaugeY - 2, 2, 16);
         ctx.fillStyle = '#ffffff';
         ctx.font = '10px "Courier New"';
-        ctx.fillText(`EAR ${avgEar.toFixed(2)} thr:${this.earThreshold.toFixed(2)}`, gaugeX + gaugeW + 6, gaugeY + 11);
+        ctx.fillText(`EAR ${avgEar.toFixed(2)} thr:${threshold.toFixed(2)}`, gaugeX + gaugeW + 6, gaugeY + 11);
 
-        // Info box top-left
         ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
         ctx.fillRect(5, 5, 155, 70);
         ctx.font = 'bold 13px "Courier New"';
-        ctx.fillStyle = earLeft  < this.earThreshold ? '#ef4444' : '#00d4ff';
-        ctx.fillText(`L-EAR: ${earLeft.toFixed(3)}`,  10, 25);
-        ctx.fillStyle = earRight < this.earThreshold ? '#ef4444' : '#7c3aed';
+        ctx.fillStyle = earLeft < threshold ? '#ef4444' : '#00d4ff';
+        ctx.fillText(`L-EAR: ${earLeft.toFixed(3)}`, 10, 25);
+        ctx.fillStyle = earRight < threshold ? '#ef4444' : '#7c3aed';
         ctx.fillText(`R-EAR: ${earRight.toFixed(3)}`, 10, 45);
         ctx.fillStyle = '#a0aac0';
         ctx.fillText(`MAR:   ${(result.mar || 0).toFixed(3)}`, 10, 65);
     }
 
+    drawPausedOverlay() {
+        const ctx = this.ctx;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+        ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 18px "Courier New"';
+        ctx.textAlign = 'center';
+        ctx.fillText('Paused while the tab is hidden', this.canvas.width / 2, this.canvas.height / 2);
+        ctx.textAlign = 'start';
+    }
+
     updateStatsLoop = () => {
-        if (this.isMonitoring) {
-            this.updateStats();
-            setTimeout(this.updateStatsLoop, 1000);
-        }
+        if (!this.isMonitoring) return;
+        this.updateStats();
+        setTimeout(this.updateStatsLoop, 1000);
     };
 
     updateStats() {
         if (!this.sessionStart) return;
-
         const elapsed = Math.floor((Date.now() - this.sessionStart) / 1000);
         const minutes = Math.floor(elapsed / 60);
         const seconds = elapsed % 60;
         this.durationEl.textContent = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 
+        const avg = values => values.reduce((a, b) => a + b, 0) / values.length;
         if (this.confidenceValues.length > 0) {
-            const avgConf = this.confidenceValues.reduce((a, b) => a + b) / this.confidenceValues.length;
-            this.avgConfidenceEl.textContent = (avgConf * 100).toFixed(1) + '%';
+            this.avgConfidenceEl.textContent = (avg(this.confidenceValues) * 100).toFixed(1) + '%';
         }
-
         if (this.perclosValues.length > 0) {
-            const avgPerclos = this.perclosValues.reduce((a, b) => a + b) / this.perclosValues.length;
-            this.avgPerclosEl.textContent = (avgPerclos * 100).toFixed(1) + '%';
+            this.avgPerclosEl.textContent = (avg(this.perclosValues) * 100).toFixed(1) + '%';
         }
     }
 
     log(message) {
-        const time = new Date().toLocaleTimeString();
-        const line = `[${time}] ${message}`;
-        this.debugOutput.textContent = line + '\n' + this.debugOutput.textContent;
-        const lines = this.debugOutput.textContent.split('\n');
-        if (lines.length > 20) {
-            this.debugOutput.textContent = lines.slice(0, 20).join('\n');
-        }
+        const line = `[${new Date().toLocaleTimeString()}] ${message}`;
+        const lines = (line + '\n' + this.debugOutput.textContent).split('\n');
+        this.debugOutput.textContent = lines.slice(0, 20).join('\n');
     }
 }
 
-// Initialize on page load
 document.addEventListener('DOMContentLoaded', () => {
     window.dashboard = new DashboardManager();
 });

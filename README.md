@@ -20,7 +20,7 @@ app_port: 7860
 [![MediaPipe](https://img.shields.io/badge/MediaPipe-0.10-0097A7?style=flat-square&logo=google&logoColor=white)](https://mediapipe.dev)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat-square&logo=docker&logoColor=white)](https://docker.com)
 
-[![Tests](https://img.shields.io/badge/Tests-126%20passing-success?style=flat-square)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-140%2B%20passing-success?style=flat-square)](tests/)
 [![License](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE)
 
 [Quick Start](#quick-start) · [API Reference](#api-reference) · [Results](#results) · [Docker](#docker-deployment) · [Training](#training)
@@ -35,11 +35,15 @@ Driver Alertness Detection is a computer vision pipeline that monitors drivers i
 
 **Key capabilities**
 
-- Real-time webcam processing with OpenCV overlay showing live EAR / MAR / PERCLOS and colour-coded alert status
+- Browser dashboard that streams the webcam to the API and shows live EAR / MAR / PERCLOS with colour-coded alert status
+- Per-user calibration: the first 3 seconds learn your open-eye EAR and head pose, so glasses or narrow eyes don't cause false alarms
+- Time-based alerts: eyes closed > 0.5 s, microsleep > 1.5 s, PERCLOS over 20% of the last 30 s, long yawns, looking away or leaving the frame for 2 s
+- Audio alerts made with the Web Audio API (chime, beep, and an alarm that speeds up), with a mute toggle
+- Handles the awkward cases: no face, several faces (tracks the closest), low light, low tracking confidence, camera denied or busy, hidden tab, server not responding
 - REST API endpoint (`POST /predict`) for per-frame integration into dashcam systems or vehicle telemetry pipelines
-- Dual-path inference: fast threshold-based rules (EAR < 0.25, MAR > 0.60) for low-latency alerting alongside CNN contextual classification
+- Optional SimpleCNN eye-state classifier with a training and evaluation pipeline (the live demo uses the landmark rules above)
 - Docker-ready deployment with optional Nginx reverse proxy; non-root image, built-in `/health` probe
-- 126 pytest tests; graceful degradation when MediaPipe or PyTorch are unavailable
+- 140+ pytest tests plus Node tests for the alert rules (`make test-js`); graceful degradation when MediaPipe or PyTorch are unavailable
 
 ---
 
@@ -288,21 +292,34 @@ Accepts a base64-encoded image frame and returns computed facial metrics.
   "pitch":      -2.4,
   "yaw":         5.1,
   "roll":        1.3,
-  "perclos":     0.12,
-  "confidence":  0.89
+  "perclos":     0.0,
+  "confidence":  0.89,
+  "face_detected": true,
+  "num_faces":   1,
+  "brightness":  118.4,
+  "low_light":   false,
+  "landmarks_available": true,
+  "landmarks_left_eye":  [[0.41, 0.44], ...],
+  "landmarks_right_eye": [[0.55, 0.44], ...]
 }
 ```
 
 | Field | Type | Range | Description |
 |-------|------|-------|-------------|
-| `ear_left` | `float` | 0 – 1 | Left Eye Aspect Ratio |
-| `ear_right` | `float` | 0 – 1 | Right Eye Aspect Ratio |
-| `mar` | `float` | 0 – 1 | Mouth Aspect Ratio |
+| `ear_left` | `float` | 0-1 | Left Eye Aspect Ratio |
+| `ear_right` | `float` | 0-1 | Right Eye Aspect Ratio |
+| `mar` | `float` | 0-1 | Mouth Aspect Ratio |
 | `pitch` | `float` | ±90° | Head tilt forward / backward |
 | `yaw` | `float` | ±90° | Head turn left / right |
 | `roll` | `float` | ±90° | Head tilt side-to-side |
-| `perclos` | `float` | 0 – 1 | Proportion of current window with eyes closed |
-| `confidence` | `float` | 0 – 1 | Landmark detection confidence |
+| `perclos` | `float` | 0 | Always 0 for a single frame; the dashboard computes PERCLOS over a 30 s window |
+| `confidence` | `float` | 0-1 | Tracking confidence: drops when the face is small, turned away or poorly lit |
+| `face_detected` | `bool` | | False when no face was found; all metrics are then 0 |
+| `num_faces` | `int` | 0-2 | Faces in the frame; metrics come from the largest |
+| `brightness` | `float` | 0-255 | Mean frame brightness |
+| `low_light` | `bool` | | True when brightness is below 40 |
+| `landmarks_available` | `bool` | | False when MediaPipe is not installed on the server |
+| `landmarks_left_eye`, `landmarks_right_eye` | `list` | 0-1 | Normalized eye points for the overlay (only when a face is found) |
 
 **Error responses:**
 

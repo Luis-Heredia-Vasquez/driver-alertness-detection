@@ -15,23 +15,25 @@
             <div class="header-controls">
                 <button id="startBtn" class="btn btn-primary">Start Monitoring</button>
                 <button id="stopBtn" class="btn btn-secondary" disabled>Stop Monitoring</button>
+                <button id="recalibrateBtn" class="btn btn-secondary" disabled title="Look at the camera with your eyes open for 3 seconds">Recalibrate</button>
+                <button id="muteBtn" class="btn btn-secondary" aria-pressed="false">Sound: On</button>
             </div>
         </header>
 
         <!-- Alert Banner -->
-        <div id="alertBanner" class="alert-banner alert-idle">
+        <div id="alertBanner" class="alert-banner alert-idle" role="alert" aria-live="assertive">
             <div class="alert-content">
                 <span id="alertStatus" class="alert-status">IDLE</span>
-                <span id="alertMessage" class="alert-message">System ready</span>
+                <span id="alertMessage" class="alert-message">Press Start Monitoring and allow the camera</span>
             </div>
         </div>
+        <div id="notice" class="notice" role="status" hidden></div>
 
         <!-- Main Content Grid -->
         <div class="main-grid">
             <!-- Left: Webcam Feed -->
             <div class="feed-section">
                 <div class="feed-container">
-                    <video id="webcam" autoplay muted playsinline style="display:none"></video>
                     <canvas id="overlay" class="webcam-overlay"></canvas>
                     <div class="feed-status">
                         <span id="fpsCounter" class="fps">FPS: --</span>
@@ -67,7 +69,7 @@
                         <div class="chart-body"><canvas id="earChart"></canvas></div>
                     </div>
                     <div class="chart-wrapper">
-                        <h3 class="chart-title">Confidence Score</h3>
+                        <h3 class="chart-title">Tracking Confidence</h3>
                         <div class="chart-body"><canvas id="confidenceChart"></canvas></div>
                     </div>
                 </div>
@@ -106,6 +108,8 @@
         </div>
     </div>
 
+    <script src="/static/js/alert_logic.js"></script>
+    <script src="/static/js/alert_sound.js"></script>
     <script src="/static/js/dashboard.js"></script>
 </body>
 </html>
