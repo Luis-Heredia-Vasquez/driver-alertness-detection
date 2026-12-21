@@ -123,6 +123,43 @@ make benchmark   # same as: python scripts/benchmark_cew.py --data-dir data/CEW/
 
 The script writes `results/cew/summary.json` and the two plots. Per-image values are not committed because CEW may not be redistributed.
 
+### Fairness across race, gender and age (FairFace)
+
+A common worry with EAR is that people whose eyes look narrower in photos get false "eyes closed" alarms. Instead of asking users for their race, the dashboard calibrates to each person, but the fixed starting threshold still matters before calibration and for scripts that skip it. `scripts/benchmark_fairface.py` measures this on the [FairFace](https://github.com/joojs/fairface) validation set: 10,954 photos with race, gender and age labeled by human annotators (CC BY 4.0). Each photo goes through the same FaceMesh, EAR, head pose and tracking-confidence steps as a dashboard frame, and photos the dashboard would not trust (confidence below 0.3, for example a turned head) are left out, as the dashboard does.
+
+FairFace does not label eye state, so the "called closed" column is an upper bound on false alarms. A look at 40 random flagged photos per group found mostly big smiles, people looking down and real mid-blink shots, plus a few neutral faces with narrow eyes, in every group.
+
+Adults (20 and over), fixed threshold 0.18:
+
+| Group | Trusted photos | Median EAR | 10th percentile EAR | Called closed at 0.18 |
+|---|---|---|---|---|
+| East Asian | 773 | 0.253 | 0.134 | **18.0%** |
+| Southeast Asian | 720 | 0.268 | 0.149 | 16.1% |
+| Middle Eastern | 620 | 0.269 | 0.164 | 13.7% |
+| Latino / Hispanic | 852 | 0.266 | 0.168 | 12.8% |
+| Black | 687 | 0.264 | 0.172 | 12.4% |
+| White | 1,079 | 0.264 | 0.166 | 12.2% |
+| Indian | 738 | 0.279 | 0.184 | **8.9%** |
+| Men / Women | 2,808 / 2,661 | 0.257 / 0.276 | 0.156 / 0.170 | 14.9% / 11.8% |
+| Age 20-29 / 50-59 | 2,216 / 528 | 0.276 / 0.252 | 0.167 / 0.148 | 11.8% / 18.2% |
+
+<p align="center">
+  <img src="results/fairface/ear_by_group.png" width="640" alt="EAR by FairFace race group">
+</p>
+
+**What this shows.**
+
+- The middle of every group is nearly the same (median EAR 0.25 to 0.28), far above both the 0.18 threshold and a typical closed eye (0.076 on CEW).
+- The difference is in the low tail. With one fixed threshold, East Asian faces were called closed 1.5 times as often as White faces (18.0% vs 12.2%, two-proportion z = 3.5, p < 0.001). Faces aged 50-59 were flagged more often than faces aged 20-29 (18.2% vs 11.8%, p < 0.001), which matches the age effect reported for landmark detectors ([arXiv 2604.06961](https://arxiv.org/abs/2604.06961)).
+- Per-user calibration is the fix, and it needs no demographic data. Even a person at the 10th percentile of the lowest group (open-eye EAR 0.134) gets a calibrated threshold of 0.12, still well above a typical closed eye at 0.076.
+- Face detection (86 to 93%) and the share of trusted photos (62 to 72%) were similar across groups. In particular, the low-light check did not drop darker-skinned faces more often (Black 64.1% trusted, White 64.3%).
+
+What this cannot show yet: whether calibrated users with narrow eyes still have every real eye closure caught. That needs video of the same person with eyes open and closed.
+
+```bash
+python scripts/benchmark_fairface.py --data-dir data/FairFace   # about 1.5 minutes on a laptop CPU
+```
+
 ### CNN classifier
 
 Trained weights are not included in this repository, so the live demo reports the real-time landmark metrics (EAR, MAR, PERCLOS, head pose) and does not yet run the CNN classifier. To train and evaluate it on the MRL Eye or NTHU-DDD datasets (see [Datasets](#datasets)):
@@ -185,6 +222,7 @@ driver-alertness-detection/
 │   ├── train.py                   # Click CLI: --config --data-dir --output-dir --resume
 │   ├── evaluate.py                # Metrics, confusion matrix, ROC curve
 │   ├── benchmark_cew.py           # EAR eye-state benchmark on the CEW dataset
+│   ├── benchmark_fairface.py      # EAR differences across race, gender and age (FairFace)
 │   └── run_webcam.py              # Standalone OpenCV demo (no Flask)
 │
 ├── src/
@@ -462,6 +500,12 @@ unzip mrlEyes_2018_01.zip -d data/MRL/
 
 ---
 
+### FairFace
+
+108,501 face photos balanced across 7 race groups, with race, gender and age labels (CC BY 4.0), used for the [fairness check](#fairness-across-race-gender-and-age-fairface). From the [FairFace repository](https://github.com/joojs/fairface), download the "Padding=0.25" images and the validation labels, and place them so that `data/FairFace/val/` and `data/FairFace/fairface_label_val.csv` exist. Only the `val/` folder is used.
+
+---
+
 ### NTHU Drowsy Driver Detection (NTHU-DDD)
 
 Video sequences of drivers under varying conditions (glasses / no glasses, day / night).
@@ -628,7 +672,7 @@ make format
 
 ## Related work
 
-Eye Aspect Ratio comes from Soukupová and Čech, [Real-Time Eye Blink Detection using Facial Landmarks](https://cmp.felk.cvut.cz/ftp/articles/cech/Soukupova-TR-2016-05.pdf) (2016), and became a popular starter project through a 2017 PyImageSearch tutorial. Most open-source versions are a single script with a fixed EAR threshold (often 0.25) and a fixed frame count, and few report results on a public dataset. This project differs in four ways: it runs in the browser against a REST API, it calibrates the threshold to each user, it uses PERCLOS (the share of time the eyes are closed, a standard fatigue measure) and time-based microsleep and distraction alerts instead of frame counts, and it is benchmarked on CEW above. Calibrating EAR and MAR thresholds per driver is also the idea behind [Improving Driver Drowsiness Detection via Personalized EAR/MAR Thresholds and CNN-Based Classification](https://arxiv.org/abs/2604.22479) (2026).
+Eye Aspect Ratio comes from Soukupová and Čech, [Real-Time Eye Blink Detection using Facial Landmarks](https://cmp.felk.cvut.cz/ftp/articles/cech/Soukupova-TR-2016-05.pdf) (2016), and became a popular starter project through a 2017 PyImageSearch tutorial. Most open-source versions are a single script with a fixed EAR threshold (often 0.25) and a fixed frame count, and few report results on a public dataset. This project differs in four ways: it runs in the browser against a REST API, it calibrates the threshold to each user, it uses PERCLOS (the share of time the eyes are closed, a standard fatigue measure) and time-based microsleep and distraction alerts instead of frame counts, and it is benchmarked on CEW and checked for differences across race, gender and age on FairFace above. Calibrating EAR and MAR thresholds per driver is also the idea behind [Improving Driver Drowsiness Detection via Personalized EAR/MAR Thresholds and CNN-Based Classification](https://arxiv.org/abs/2604.22479) (2026).
 
 ---
 
