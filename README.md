@@ -84,9 +84,48 @@ flowchart LR
 
 ## Results
 
-Trained weights are not included in this repository, so the live demo reports the real-time landmark metrics (EAR, MAR, PERCLOS, head pose) and does not yet run the CNN classifier.
+### Eye state on a public dataset (CEW)
 
-To train and evaluate the classifier on the MRL Eye or NTHU-DDD datasets (see [Datasets](#datasets)):
+The live demo decides "eyes closed" with a landmark rule: the average Eye Aspect Ratio (EAR) of both eyes is below a threshold. To check that rule on data it has never seen, `scripts/benchmark_cew.py` runs the exact same MediaPipe FaceMesh and EAR code on every image of [CEW (Closed Eyes in the Wild)](https://parnec.nuaa.edu.cn/_upload/tpl/02/db/731/template731/pages/xtan/ClosedEyeDatabases.html): 2,423 face photos from the internet, 1,231 with eyes open and 1,192 with eyes closed, with varied lighting, glasses, makeup and head poses. Nothing was trained or tuned on it.
+
+| Measure | Result |
+|---|---|
+| Faces found by FaceMesh | 2,418 of 2,423 (99.8%) |
+| ROC AUC of EAR alone | **0.991** |
+| Accuracy at the dashboard's default threshold (0.18) | **95.5%** |
+| Closed eyes caught (recall) / closed calls that were right (precision) | 96.5% / 94.6% |
+| Accuracy with a threshold picked by 5-fold cross-validation | 95.2% (threshold about 0.16) |
+| Median EAR, eyes open vs closed | 0.281 vs 0.076 |
+
+<p align="center">
+  <img src="results/cew/ear_histogram.png" width="520" alt="EAR histogram for open and closed eyes on CEW">
+  <img src="results/cew/roc_curve.png" width="260" alt="ROC curve of EAR on CEW">
+</p>
+
+How the threshold matters (detected faces, n = 2,418):
+
+| EAR threshold | Accuracy | Precision | Recall |
+|---|---|---|---|
+| 0.15 | 95.3% | 97.9% | 92.3% |
+| **0.18** (default) | **95.5%** | 94.6% | 96.5% |
+| 0.20 | 94.6% | 91.6% | 97.9% |
+| 0.22 | 92.0% | 86.8% | 98.7% |
+| 0.25 | 85.2% | 77.1% | 99.3% |
+
+**What this shows.** A single geometric rule with no training reaches 95.5%, close to trained CNNs on the same dataset (for example 97.9% reported by [Kayadibi et al., 2022](https://link.springer.com/article/10.1007/s44196-022-00108-2) on CEW eye crops). The images it gets wrong are mostly big smiles and squints, narrow eyes and glasses (open eyes called closed), and people looking down or wearing heavy eye makeup (closed eyes called open). Those are exactly the cases the dashboard's per-user calibration is for, since it sets the threshold to 70% of each driver's own open-eye EAR instead of one value for everybody. CEW has one photo per person, so this benchmark cannot measure the gain from calibration, and it scores single frames, not the time-based alerts (PERCLOS, microsleep). The common 0.25 threshold from many tutorials only reaches 85.2% here, so the config default was lowered to 0.18 to match the dashboard.
+
+**Reproduce** (about 20 seconds on a laptop CPU):
+
+```bash
+# Download "facial images warped to 100x100" from the CEW page above and unpack it into data/CEW/
+make benchmark   # same as: python scripts/benchmark_cew.py --data-dir data/CEW/dataset_B_FacialImages
+```
+
+The script writes `results/cew/summary.json` and the two plots. Per-image values are not committed because CEW may not be redistributed.
+
+### CNN classifier
+
+Trained weights are not included in this repository, so the live demo reports the real-time landmark metrics (EAR, MAR, PERCLOS, head pose) and does not yet run the CNN classifier. To train and evaluate it on the MRL Eye or NTHU-DDD datasets (see [Datasets](#datasets)):
 
 ```bash
 make train
@@ -145,6 +184,7 @@ driver-alertness-detection/
 ├── scripts/
 │   ├── train.py                   # Click CLI: --config --data-dir --output-dir --resume
 │   ├── evaluate.py                # Metrics, confusion matrix, ROC curve
+│   ├── benchmark_cew.py           # EAR eye-state benchmark on the CEW dataset
 │   └── run_webcam.py              # Standalone OpenCV demo (no Flask)
 │
 ├── src/
@@ -207,7 +247,7 @@ default:
     num_classes: 2             # 0 = Alert, 1 = Drowsy
 
   thresholds:
-    ear:            0.25       # EAR below this → eye counted as "closed"
+    ear:            0.18       # EAR below this → eye counted as "closed"
     mar:            0.60       # MAR above this → mouth counted as "open" / yawning
     perclos_window: 30         # rolling-window size in frames
 
@@ -227,7 +267,7 @@ Runtime overrides via `.env` (copy from `.env.example`):
 | `FLASK_ENV` | `development` | Flask run mode: use `production` in deploy |
 | `PORT` | `5000` | HTTP port for gunicorn / Flask dev server |
 | `LOG_LEVEL` | `INFO` | Logging verbosity (`DEBUG` \| `INFO` \| `WARNING` \| `ERROR`) |
-| `EAR_THRESHOLD` | `0.25` | Eye Aspect Ratio threshold for "closed eye" detection |
+| `EAR_THRESHOLD` | `0.18` | Eye Aspect Ratio threshold for "closed eye" detection |
 | `MAR_THRESHOLD` | `0.60` | Mouth Aspect Ratio threshold for yawn detection |
 | `PERCLOS_THRESHOLD` | `0.80` | PERCLOS fraction that triggers a Drowsy alert |
 
@@ -416,6 +456,12 @@ unzip mrlEyes_2018_01.zip -d data/MRL/
 
 ---
 
+### CEW (Closed Eyes in the Wild)
+
+2,423 face images, eyes open or closed, used for the [eye-state benchmark](#results). Free for research use from the [CEW page](https://parnec.nuaa.edu.cn/_upload/tpl/02/db/731/template731/pages/xtan/ClosedEyeDatabases.html) (Song et al., Pattern Recognition 2014). Download "facial images warped to 100x100" and unpack it so that `data/CEW/dataset_B_FacialImages/OpenFace` and `ClosedFace` exist.
+
+---
+
 ### NTHU Drowsy Driver Detection (NTHU-DDD)
 
 Video sequences of drivers under varying conditions (glasses / no glasses, day / night).
@@ -577,6 +623,12 @@ make format
 | `make docker-up` | `docker-compose up --build` |
 | `make clean` | Remove `__pycache__`, `.pytest_cache` etc. |
 | `make clean-models` | Remove all checkpoint files |
+
+---
+
+## Related work
+
+Eye Aspect Ratio comes from Soukupová and Čech, [Real-Time Eye Blink Detection using Facial Landmarks](https://cmp.felk.cvut.cz/ftp/articles/cech/Soukupova-TR-2016-05.pdf) (2016), and became a popular starter project through a 2017 PyImageSearch tutorial. Most open-source versions are a single script with a fixed EAR threshold (often 0.25) and a fixed frame count, and few report results on a public dataset. This project differs in four ways: it runs in the browser against a REST API, it calibrates the threshold to each user, it uses PERCLOS (the share of time the eyes are closed, a standard fatigue measure) and time-based microsleep and distraction alerts instead of frame counts, and it is benchmarked on CEW above. Calibrating EAR and MAR thresholds per driver is also the idea behind [Improving Driver Drowsiness Detection via Personalized EAR/MAR Thresholds and CNN-Based Classification](https://arxiv.org/abs/2604.22479) (2026).
 
 ---
 

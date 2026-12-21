@@ -82,3 +82,6 @@ docker-compose.override.yml
 
 # Screenshots from webcam demo
 screenshot_*.png
+
+# Per-image benchmark values (CEW may not be redistributed)
+results/*/per_image.csv

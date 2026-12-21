@@ -11,7 +11,7 @@ default:
 
   # Facial Metric Thresholds
   thresholds:
-    ear:            0.25        # Eye Aspect Ratio — below this counts as "closed"
+    ear:            0.18        # Eye Aspect Ratio — below this counts as "closed"
     mar:            0.6         # Mouth Aspect Ratio — above this counts as "open/yawning"
     perclos:        0.8         # PERCLOS alert level (fraction of window where eyes closed)
     ear_window:     10          # Frames to use for blink-count sliding window

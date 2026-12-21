@@ -1,0 +1,132 @@
+{
+  "dataset": "CEW dataset_B_FacialImages (Song et al., Pattern Recognition 2014)",
+  "images": {
+    "open": 1231,
+    "closed": 1192
+  },
+  "face_detection_rate": {
+    "open": 1.0,
+    "closed": 0.9958
+  },
+  "ear_median": {
+    "open": 0.2814,
+    "closed": 0.0758
+  },
+  "roc_auc": 0.991,
+  "detected_faces": {
+    "dashboard_default_0.18": {
+      "n": 2418,
+      "accuracy": 0.9553,
+      "precision": 0.9455,
+      "recall": 0.9646,
+      "f1": 0.955,
+      "specificity": 0.9464,
+      "tp": 1145,
+      "tn": 1165,
+      "fp": 66,
+      "fn": 42
+    },
+    "tuned_5fold_cv": {
+      "n": 2418,
+      "accuracy": 0.9524,
+      "precision": 0.9629,
+      "recall": 0.9393,
+      "f1": 0.951,
+      "specificity": 0.9651,
+      "tp": 1115,
+      "tn": 1188,
+      "fp": 43,
+      "fn": 72
+    }
+  },
+  "fixed_threshold_sweep": {
+    "0.15": {
+      "n": 2418,
+      "accuracy": 0.9529,
+      "precision": 0.9794,
+      "recall": 0.9233,
+      "f1": 0.9506,
+      "specificity": 0.9813,
+      "tp": 1096,
+      "tn": 1208,
+      "fp": 23,
+      "fn": 91
+    },
+    "0.18": {
+      "n": 2418,
+      "accuracy": 0.9553,
+      "precision": 0.9455,
+      "recall": 0.9646,
+      "f1": 0.955,
+      "specificity": 0.9464,
+      "tp": 1145,
+      "tn": 1165,
+      "fp": 66,
+      "fn": 42
+    },
+    "0.2": {
+      "n": 2418,
+      "accuracy": 0.9458,
+      "precision": 0.9164,
+      "recall": 0.9789,
+      "f1": 0.9466,
+      "specificity": 0.9139,
+      "tp": 1162,
+      "tn": 1125,
+      "fp": 106,
+      "fn": 25
+    },
+    "0.22": {
+      "n": 2418,
+      "accuracy": 0.9198,
+      "precision": 0.8675,
+      "recall": 0.9874,
+      "f1": 0.9236,
+      "specificity": 0.8546,
+      "tp": 1172,
+      "tn": 1052,
+      "fp": 179,
+      "fn": 15
+    },
+    "0.25": {
+      "n": 2418,
+      "accuracy": 0.8515,
+      "precision": 0.7706,
+      "recall": 0.9933,
+      "f1": 0.8679,
+      "specificity": 0.7149,
+      "tp": 1179,
+      "tn": 880,
+      "fp": 351,
+      "fn": 8
+    }
+  },
+  "tuned_threshold": 0.1641,
+  "fold_thresholds": [
+    0.1641,
+    0.1534,
+    0.1638,
+    0.1823,
+    0.1641
+  ],
+  "end_to_end_all_images": {
+    "dashboard_default_0.18": {
+      "n": 2423,
+      "accuracy": 0.9534,
+      "precision": 0.9455,
+      "recall": 0.9606,
+      "f1": 0.953,
+      "specificity": 0.9464,
+      "tp": 1145,
+      "tn": 1165,
+      "fp": 66,
+      "fn": 47
+    }
+  },
+  "median_ms_per_image": 6.59,
+  "settings": {
+    "scale": 3,
+    "pad": 0.25,
+    "folds": 5
+  }
+}

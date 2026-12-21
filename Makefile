@@ -1,7 +1,7 @@
 PY=python
 PYTHON_FILES=$(shell find src scripts tests -name "*.py" -type f)
 
-.PHONY: help install train evaluate webcam serve test lint format clean docker-build docker-up
+.PHONY: help install train evaluate benchmark webcam serve test lint format clean docker-build docker-up
 
 help:
 	@echo "Driver Alertness Detection System - Available Targets"
@@ -14,6 +14,7 @@ help:
 	@echo "  make train             - Train model with default config"
 	@echo "  make train-resume      - Resume training from checkpoint"
 	@echo "  make evaluate          - Evaluate best model"
+	@echo "  make benchmark         - EAR eye-state benchmark on CEW (data/CEW)"
 	@echo ""
 	@echo "Inference & Demos:"
 	@echo "  make webcam            - Run webcam demo"
@@ -56,6 +57,9 @@ evaluate:
 		echo "Error: No checkpoint found at outputs/models/best_model.pt. Run 'make train' first."; \
 		exit 1; \
 	fi
+
+benchmark:
+	$(PY) scripts/benchmark_cew.py --data-dir data/CEW/dataset_B_FacialImages --output-dir results/cew
 
 webcam:
 	$(PY) scripts/run_webcam.py --config configs/default.yaml
