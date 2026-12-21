@@ -1,4 +1,5 @@
 import os
+import threading
 import time
 from flask import Flask, request, render_template, jsonify
 from src.api.inference import InferenceEngine
@@ -9,6 +10,9 @@ import io
 
 logger = get_logger(__name__)
 
+# Mean pixel brightness (0-255) below which landmarks get unreliable
+LOW_LIGHT_BRIGHTNESS = 40.0
+
 # Try to import heavy dependencies
 try:
     import cv2
@@ -18,7 +22,8 @@ except Exception:
 
 try:
     from src.preprocessing.landmark_extractor import (
-        FrameProcessor, LEFT_EYE_INDICES, RIGHT_EYE_INDICES)
+        FrameProcessor, LEFT_EYE_INDICES, RIGHT_EYE_INDICES,
+        frame_brightness, tracking_confidence)
     HAS_LANDMARK_EXTRACTOR = True
 except Exception:
     HAS_LANDMARK_EXTRACTOR = False
@@ -78,6 +83,8 @@ def create_app():
         try:
             frame_processor = FrameProcessor(static_image_mode=False, refine_landmarks=True)
             app.frame_processor = frame_processor
+            # MediaPipe graphs are not thread safe and gunicorn runs threaded workers
+            app.frame_lock = threading.Lock()
             logger.info('Landmark extractor initialized')
         except Exception as e:
             logger.warning(f'Failed to initialize FrameProcessor: {e}')
@@ -111,7 +118,9 @@ def create_app():
             if frame is None:
                 return jsonify({'error': 'Failed to decode image'}), 400
 
-            # Extract landmarks and metrics
+            # Every key is always present so the dashboard can rely on the schema.
+            # PERCLOS needs a time window, so the dashboard computes it across frames;
+            # a single frame always reports 0 here.
             metrics = {
                 'ear_left': 0.0,
                 'ear_right': 0.0,
@@ -121,40 +130,54 @@ def create_app():
                 'roll': 0.0,
                 'perclos': 0.0,
                 'confidence': 0.0,
+                'face_detected': False,
+                'num_faces': 0,
+                'brightness': 0.0,
+                'low_light': False,
+                'landmarks_available': HAS_LANDMARK_EXTRACTOR,
             }
 
-            if hasattr(app, 'frame_processor') and app.frame_processor:
-                try:
-                    features = app.frame_processor.process(frame)
-                    metrics['ear_left'] = float(features.ear_left)
-                    metrics['ear_right'] = float(features.ear_right)
-                    metrics['mar'] = float(features.mar)
-                    metrics['pitch'] = float(features.pitch)
-                    metrics['yaw'] = float(features.yaw)
-                    metrics['roll'] = float(features.roll)
-                    # Confidence is based on average EAR
-                    avg_ear = (features.ear_left + features.ear_right) / 2.0 if features.ear_left > 0 else 0.5
-                    metrics['confidence'] = min(1.0, max(0.0, avg_ear))
-                    # Simple PERCLOS estimate
-                    metrics['perclos'] = max(0.0, 1.0 - avg_ear) if avg_ear > 0 else 0.5
-                    # Eye landmark coordinates (normalized 0-1) for frontend overlay
-                    lm = features.landmarks
-                    if lm is not None and lm.shape[0] >= 468:
-                        metrics['landmarks_left_eye'] = [
-                            [float(lm[i][0]), float(lm[i][1])] for i in LEFT_EYE_INDICES
-                        ]
-                        metrics['landmarks_right_eye'] = [
-                            [float(lm[i][0]), float(lm[i][1])] for i in RIGHT_EYE_INDICES
-                        ]
-                except Exception as e:
-                    logger.error(f'Error processing landmarks: {e}')
-                    metrics['confidence'] = 0.5
-            else:
-                # Fallback: return dummy metrics (when MediaPipe not available)
-                metrics['confidence'] = np.random.uniform(0.4, 0.8)
-                metrics['ear_left'] = np.random.uniform(0.25, 0.35)
-                metrics['ear_right'] = np.random.uniform(0.25, 0.35)
-                metrics['mar'] = np.random.uniform(0.4, 0.6)
+            processor = getattr(app, 'frame_processor', None)
+            if processor is None:
+                # Without MediaPipe there is nothing to measure; say so instead of guessing.
+                return jsonify(metrics)
+
+            brightness = frame_brightness(frame)
+            metrics['brightness'] = round(brightness, 1)
+            metrics['low_light'] = brightness < LOW_LIGHT_BRIGHTNESS
+
+            try:
+                with app.frame_lock:
+                    features = processor.process(frame)
+            except Exception as e:
+                logger.error(f'Error processing landmarks: {e}')
+                return jsonify(metrics)
+
+            if not features.face_detected:
+                return jsonify(metrics)
+
+            metrics.update({
+                'ear_left': float(features.ear_left),
+                'ear_right': float(features.ear_right),
+                'mar': float(features.mar),
+                'pitch': float(features.pitch),
+                'yaw': float(features.yaw),
+                'roll': float(features.roll),
+                'face_detected': True,
+                'num_faces': int(features.num_faces),
+                'confidence': tracking_confidence(True, features.face_width, features.yaw,
+                                                  features.pitch, brightness),
+            })
+
+            # Eye landmark coordinates (normalized 0-1) for the dashboard overlay
+            lm = features.landmarks
+            if lm is not None and lm.shape[0] >= 468:
+                metrics['landmarks_left_eye'] = [
+                    [float(lm[i][0]), float(lm[i][1])] for i in LEFT_EYE_INDICES
+                ]
+                metrics['landmarks_right_eye'] = [
+                    [float(lm[i][0]), float(lm[i][1])] for i in RIGHT_EYE_INDICES
+                ]
 
             return jsonify(metrics)
         except Exception as e:

@@ -397,3 +397,27 @@ class TestApiIntegration:
 if __name__ == '__main__':
     pytest.main([__file__, '-v'])
 
+
+
+class TestPredictFaceStatus:
+    """The response says whether a face was found instead of guessing values."""
+
+    def test_blank_frame_reports_no_face(self, client):
+        frame = np.full((240, 320, 3), 128, dtype=np.uint8)
+        ok, buf = cv2.imencode('.jpg', frame)
+        assert ok
+        data = client.post('/predict', json={'data': base64.b64encode(buf).decode()}).get_json()
+
+        assert data['face_detected'] is False
+        assert data['num_faces'] == 0
+        assert data['confidence'] == 0.0
+        assert data['ear_left'] == 0.0 and data['ear_right'] == 0.0
+        assert 'landmarks_left_eye' not in data
+
+    def test_dark_frame_is_flagged(self, client):
+        frame = np.full((240, 320, 3), 10, dtype=np.uint8)
+        ok, buf = cv2.imencode('.jpg', frame)
+        data = client.post('/predict', json={'data': base64.b64encode(buf).decode()}).get_json()
+        if data['landmarks_available']:
+            assert data['low_light'] is True
+            assert data['brightness'] < 40

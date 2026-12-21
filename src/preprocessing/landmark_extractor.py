@@ -38,6 +38,9 @@ class LandmarkFeatures:
         yaw: head yaw in degrees
         roll: head roll in degrees
         timestamp: optional timestamp in seconds
+        face_detected: False when no face was found (all metrics are then zero)
+        num_faces: number of faces in the frame (metrics come from the largest one)
+        face_width: face width as a fraction of the frame width (0 to 1)
     """
     landmarks: np.ndarray
     ear_left: float
@@ -47,6 +50,9 @@ class LandmarkFeatures:
     yaw: float
     roll: float
     timestamp: Optional[float] = None
+    face_detected: bool = False
+    num_faces: int = 0
+    face_width: float = 0.0
 
 
 # Default MediaPipe FaceMesh landmark indices used for common features. These
@@ -180,8 +186,57 @@ def estimate_head_pose(landmarks: np.ndarray, image_size: Tuple[int, int]) -> Tu
     # euler_angles are in degrees: [pitch, yaw, roll]
     # decomposeProjectionMatrix returns euler_angles as shape (3, 1), so flatten
     euler_angles = euler_angles.flatten()
-    pitch, yaw, roll = float(euler_angles[0]), float(euler_angles[1]), float(euler_angles[2])
+    pitch, yaw, roll = (wrap_angle(float(a)) for a in euler_angles[:3])
     return pitch, yaw, roll
+
+
+def wrap_angle(angle: float) -> float:
+    """Map an Euler angle into [-90, 90].
+
+    decomposeProjectionMatrix can describe a face looking at the camera as
+    pitch = 180 and roll = 180 (the same rotation, flipped). Folding the angle
+    keeps a frontal face near 0 degrees.
+    """
+    while angle > 90.0:
+        angle -= 180.0
+    while angle < -90.0:
+        angle += 180.0
+    return angle
+
+
+def frame_brightness(frame: np.ndarray) -> float:
+    """Mean brightness of a BGR or grayscale frame, from 0 (black) to 255."""
+    if frame is None or frame.size == 0:
+        return 0.0
+    if frame.ndim == 3 and frame.shape[2] == 3:
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    else:
+        gray = frame.reshape(frame.shape[0], frame.shape[1], -1)[:, :, 0]
+    return float(gray.mean())
+
+
+def _ramp(value: float, low: float, high: float) -> float:
+    """0 at or below `low`, 1 at or above `high`, linear in between."""
+    if high <= low:
+        return 1.0 if value >= high else 0.0
+    return float(min(1.0, max(0.0, (value - low) / (high - low))))
+
+
+def tracking_confidence(face_detected: bool, face_width: float, yaw: float,
+                        pitch: float, brightness: float) -> float:
+    """How much to trust this frame's eye and mouth measurements, from 0 to 1.
+
+    MediaPipe FaceMesh does not return a per-frame score, so this combines the
+    things that make the landmarks unreliable: a small (far away) face, a head
+    turned away from the camera, and a dark image.
+    """
+    if not face_detected:
+        return 0.0
+    size_score = _ramp(face_width, 0.08, 0.20)
+    yaw_score = 1.0 - _ramp(abs(yaw), 20.0, 45.0)
+    pitch_score = 1.0 - _ramp(abs(pitch), 20.0, 40.0)
+    light_score = _ramp(brightness, 25.0, 70.0)
+    return round(size_score * yaw_score * pitch_score * light_score, 3)
 
 
 class FrameProcessor:
@@ -192,12 +247,13 @@ class FrameProcessor:
         features = fp.process(frame)
     """
 
-    def __init__(self, static_image_mode: bool = False, refine_landmarks: bool = True):
+    def __init__(self, static_image_mode: bool = False, refine_landmarks: bool = True,
+                 max_num_faces: int = 2):
         if mp is None:
             raise RuntimeError("mediapipe is required for FrameProcessor")
         self._mp_face_mesh = mp.solutions.face_mesh
         self._face_mesh = self._mp_face_mesh.FaceMesh(static_image_mode=static_image_mode,
-                                                      max_num_faces=1,
+                                                      max_num_faces=max_num_faces,
                                                       refine_landmarks=refine_landmarks,
                                                       min_detection_confidence=0.5,
                                                       min_tracking_confidence=0.5)
@@ -232,8 +288,15 @@ class FrameProcessor:
                 timestamp=timestamp,
             )
 
-        face_landmarks = results.multi_face_landmarks[0]
-        lm = np.array([[p.x, p.y, getattr(p, 'z', 0.0)] for p in face_landmarks.landmark], dtype=float)
+        # With more than one face (a passenger, a photo), track the largest one,
+        # which is almost always the person closest to the camera.
+        faces = [
+            np.array([[p.x, p.y, getattr(p, 'z', 0.0)] for p in f.landmark], dtype=float)
+            for f in results.multi_face_landmarks
+        ]
+        widths = [float(f[:, 0].max() - f[:, 0].min()) for f in faces]
+        best = int(np.argmax(widths))
+        lm = faces[best]
 
         # compute EARs
         left_eye_pts = (lm[LEFT_EYE_INDICES][:, :2] * np.array([w, h]))
@@ -257,4 +320,7 @@ class FrameProcessor:
             yaw=yaw,
             roll=roll,
             timestamp=timestamp,
+            face_detected=True,
+            num_faces=len(faces),
+            face_width=widths[best],
         )
