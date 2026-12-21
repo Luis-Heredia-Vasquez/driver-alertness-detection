@@ -3,7 +3,7 @@
  * unit tested with Node (see tests/js/alert_logic.test.js).
  *
  * Every rule is time based, so the result does not depend on how many frames
- * per second the server manages to process.
+ * per second the device manages to process.
  */
 
 const DEFAULT_CONFIG = {
@@ -64,7 +64,7 @@ class AlertMonitor {
     }
 
     /**
-     * Feed one /predict result. Returns {status, message, notices, perclos}.
+     * Feed one frame of face metrics (face_metrics.js). Returns {status, message, notices, perclos}.
      * status is one of: calibrating, searching, normal, drowsy, alert,
      * microsleep, distracted.
      */

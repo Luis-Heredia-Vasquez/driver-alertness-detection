@@ -13,6 +13,7 @@ Note: MediaPipe and OpenCV are required at runtime. The exact landmark
 indices are configurable constants and may be adjusted to match dataset
 conventions.
 """
+import math
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
@@ -113,6 +114,20 @@ def compute_mar(mouth: np.ndarray) -> float:
     return float(mar)
 
 
+def eye_mouth_ratios(landmarks: np.ndarray, width: int, height: int) -> Tuple[float, float, float]:
+    """(left EAR, right EAR, MAR) from normalized face mesh landmarks.
+
+    Points are scaled to pixels first so the ratios are not stretched by a
+    non-square frame.
+    """
+    lm = np.asarray(landmarks, dtype=float)
+    scale = np.array([width, height], dtype=float)
+    ear_l = compute_ear(lm[LEFT_EYE_INDICES][:, :2] * scale)
+    ear_r = compute_ear(lm[RIGHT_EYE_INDICES][:, :2] * scale)
+    mar = compute_mar(lm[MOUTH_INDICES][:, :2] * scale)
+    return ear_l, ear_r, mar
+
+
 def estimate_head_pose(landmarks: np.ndarray, image_size: Tuple[int, int]) -> Tuple[float, float, float]:
     """Estimate head pose (pitch, yaw, roll) using solvePnP.
 
@@ -169,7 +184,7 @@ def estimate_head_pose(landmarks: np.ndarray, image_size: Tuple[int, int]) -> Tu
     ], dtype=float)
 
     dist_coeffs = np.zeros((4, 1))
-    success, rotation_vec, translation_vec = cv2.solvePnP(
+    success, rotation_vec, _ = cv2.solvePnP(
         model_points,
         image_points,
         camera_matrix,
@@ -180,14 +195,36 @@ def estimate_head_pose(landmarks: np.ndarray, image_size: Tuple[int, int]) -> Tu
         return 0.0, 0.0, 0.0
 
     rotation_mat, _ = cv2.Rodrigues(rotation_vec)
-    pose_mat = np.hstack((rotation_mat, translation_vec))
-    _, _, _, _, _, _, euler_angles = cv2.decomposeProjectionMatrix(pose_mat)
+    return rotation_to_euler(rotation_mat)
 
-    # euler_angles are in degrees: [pitch, yaw, roll]
-    # decomposeProjectionMatrix returns euler_angles as shape (3, 1), so flatten
-    euler_angles = euler_angles.flatten()
-    pitch, yaw, roll = (wrap_angle(float(a)) for a in euler_angles[:3])
-    return pitch, yaw, roll
+
+def rotation_to_euler(rotation: np.ndarray) -> Tuple[float, float, float]:
+    """(pitch, yaw, roll) in degrees for R = Rz(roll) @ Ry(yaw) @ Rx(pitch).
+
+    After wrap_angle this gives the same angles as
+    cv2.decomposeProjectionMatrix (tests/test_face_metrics_parity.py checks
+    that), but it is plain math, so the browser version in
+    static/js/face_metrics.js can use the exact same formula.
+    """
+    r = np.asarray(rotation, dtype=float)
+    sy = math.hypot(r[0, 0], r[1, 0])
+    pitch = math.degrees(math.atan2(r[2, 1], r[2, 2]))
+    yaw = math.degrees(math.atan2(-r[2, 0], sy))
+    roll = math.degrees(math.atan2(r[1, 0], r[0, 0]))
+    return wrap_angle(pitch), wrap_angle(yaw), wrap_angle(roll)
+
+
+def head_pose_from_matrix(data) -> Tuple[float, float, float]:
+    """Head pose from a MediaPipe Face Landmarker facial transformation matrix.
+
+    `data` is the 4x4 matrix flattened in column-major order, as the
+    JavaScript and Python Tasks APIs return it. MediaPipe's camera has y up
+    and looks down -z; flipping y and z gives OpenCV's camera frame, so the
+    signs match estimate_head_pose. This is what the browser app uses.
+    """
+    m = np.asarray(data, dtype=float).reshape(4, 4).T
+    flip = np.diag([1.0, -1.0, -1.0])
+    return rotation_to_euler(flip @ m[:3, :3])
 
 
 def wrap_angle(angle: float) -> float:
@@ -298,15 +335,7 @@ class FrameProcessor:
         best = int(np.argmax(widths))
         lm = faces[best]
 
-        # compute EARs
-        left_eye_pts = (lm[LEFT_EYE_INDICES][:, :2] * np.array([w, h]))
-        right_eye_pts = (lm[RIGHT_EYE_INDICES][:, :2] * np.array([w, h]))
-        ear_l = compute_ear(left_eye_pts)
-        ear_r = compute_ear(right_eye_pts)
-
-        # compute MAR
-        mouth_pts = (lm[MOUTH_INDICES][:, :2] * np.array([w, h]))
-        mar = compute_mar(mouth_pts)
+        ear_l, ear_r, mar = eye_mouth_ratios(lm, w, h)
 
         # head pose
         pitch, yaw, roll = estimate_head_pose(lm, (w, h))

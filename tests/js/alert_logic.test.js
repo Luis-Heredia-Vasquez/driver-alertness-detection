@@ -1,4 +1,4 @@
-// Run with: node --test tests/js
+// Run with: node --test tests/js/*.test.js (or make test-js)
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { AlertMonitor } = require('../../static/js/alert_logic.js');

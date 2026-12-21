@@ -11,7 +11,7 @@ app_port: 7860
 
 # Driver Alertness Detection
 
-**Real-time CNN-based driver drowsiness detection using facial landmark analysis**
+**Real-time driver drowsiness detection from facial landmarks. Runs entirely in your browser: the video never leaves your device.**
 
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square&logo=python&logoColor=white)](https://python.org)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.x-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)](https://pytorch.org)
@@ -31,23 +31,46 @@ app_port: 7860
 
 ## Overview
 
-Driver Alertness Detection is a computer vision pipeline that monitors drivers in real-time and triggers drowsiness alerts before fatigue-related incidents occur. The system combines **MediaPipe FaceMesh** (468 landmark points) with a lightweight **SimpleCNN classifier** to track Eye Aspect Ratio (EAR), Mouth Aspect Ratio (MAR), PERCLOS, and 3-axis head pose. It runs on a CPU, with no GPU required.
+Driver Alertness Detection is a computer vision pipeline that monitors drivers in real-time and triggers drowsiness alerts before fatigue-related incidents occur. It tracks Eye Aspect Ratio (EAR), Mouth Aspect Ratio (MAR), PERCLOS, and 3-axis head pose from **MediaPipe** face landmarks.
+
+The live dashboard runs face tracking in the browser with the [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker/web_js) (WebAssembly, GPU when available). Webcam frames are analysed on your own device and are never uploaded, so it works the same on a laptop or a phone and adds no network delay. The Python version of the same measurements (`src/preprocessing/landmark_extractor.py`) is kept for the benchmarks, the REST API and the OpenCV webcam demo, and a test checks that both versions compute the same numbers.
 
 **Key capabilities**
 
-- Browser dashboard that streams the webcam to the API and shows live EAR / MAR / PERCLOS with colour-coded alert status
+- Browser dashboard that runs face tracking locally and shows live EAR / MAR / PERCLOS with colour-coded alert status; no video is sent anywhere
 - Per-user calibration: the first 3 seconds learn your open-eye EAR and head pose, so glasses or narrow eyes don't cause false alarms
 - Time-based alerts: eyes closed > 0.5 s, microsleep > 1.5 s, PERCLOS over 20% of the last 30 s, long yawns, looking away or leaving the frame for 2 s
 - Audio alerts made with the Web Audio API (chime, beep, and an alarm that speeds up), with a mute toggle
-- Handles the awkward cases: no face, several faces (tracks the closest), low light, low tracking confidence, camera denied or busy, hidden tab, server not responding
-- REST API endpoint (`POST /predict`) for per-frame integration into dashcam systems or vehicle telemetry pipelines
+- Handles the awkward cases: no face, several faces (tracks the closest), low light, low tracking confidence, camera denied or busy, hidden tab, face model failing to load
+- Optional REST API endpoint (`POST /predict`) running the Python version, for per-frame integration into dashcam systems or vehicle telemetry pipelines
 - Optional SimpleCNN eye-state classifier with a training and evaluation pipeline (the live demo uses the landmark rules above)
 - Docker-ready deployment with optional Nginx reverse proxy; non-root image, built-in `/health` probe
-- 140+ pytest tests plus Node tests for the alert rules (`make test-js`); graceful degradation when MediaPipe or PyTorch are unavailable
+- 140+ pytest tests plus Node tests for the alert rules and the JavaScript metrics (`make test-js`), including a JS/Python parity test; graceful degradation when MediaPipe or PyTorch are unavailable
 
 ---
 
 ## Architecture
+
+**Live dashboard (in the browser)**
+
+```mermaid
+flowchart LR
+    A([Webcam]) --> B[MediaPipe Face Landmarker\nWebAssembly, 478 landmarks]
+    B --> C[face_metrics.js\nEAR · MAR · head pose · confidence]
+    C --> D[alert_logic.js\ncalibration · PERCLOS · alerts]
+    D --> E[Dashboard + sound]
+```
+
+Everything in this chain runs on the user's device. The Flask server only serves the page.
+
+| File | What it does |
+|------|--------------|
+| `static/js/face_tracker.js` | Loads Face Landmarker and runs it on each new video frame |
+| `static/js/face_metrics.js` | EAR, MAR, head pose, brightness and tracking confidence; a port of `landmark_extractor.py` |
+| `static/js/alert_logic.js` | Per-user calibration, PERCLOS, microsleep, yawn and distraction rules |
+| `static/js/dashboard.js` | Camera, drawing, charts, session statistics |
+
+**Python pipeline (benchmarks, API, OpenCV demo)**
 
 ```mermaid
 flowchart LR
@@ -171,6 +194,12 @@ make evaluate
 
 `make evaluate` writes the confusion matrix, ROC curve and metrics chart to `outputs/plots/`.
 
+### Keeping the browser and Python versions in sync
+
+The formulas exist twice, in `static/js/face_metrics.js` and `src/preprocessing/landmark_extractor.py`, so the CEW and FairFace results below describe what the browser computes. `scripts/make_parity_fixtures.py` runs a set of inputs through the Python code (eye and mouth point sets, rotation matrices, pixel blocks, and whole faces built from a real Face Landmarker result: eyes open, half closed and closed, yawning, far away in the dark, two faces, head turned) and saves inputs and results to `tests/fixtures/face_metrics_parity.json`. `tests/test_face_metrics_parity.py` checks the Python code still gives those numbers and `tests/js/face_metrics.test.js` checks the JavaScript gives the same ones (to 1e-9; confidence and brightness exactly).
+
+One difference is by design: head pose. The browser reads it from Face Landmarker's facial transformation matrix (MediaPipe's own 3D face fit), while the Python version, built on the older FaceMesh API, fits six points with `cv2.solvePnP`. Both are converted to pitch, yaw and roll with the same function and sign convention, which the parity test covers. On the same face the two can differ by several degrees (the six point fit is rougher), which matters little because the alerts compare head pose to each user's own calibrated pose.
+
 ---
 
 ## Quick Start
@@ -190,10 +219,12 @@ pip install -r requirements.txt
 # 4. Copy environment config
 cp .env.example .env               # edit MODEL_PATH if you have trained weights
 
-# 5. Start the API server
+# 5. Start the server
 make serve
 # → http://localhost:5000
 ```
+
+The server only hosts the page; open it, press **Start Monitoring** and allow the camera. The face model (about 4 MB) is downloaded once from Google's CDN and cached by the browser. Cameras need a secure page, so use `localhost` or HTTPS.
 
 **Webcam demo** (standalone, no Flask required):
 ```bash
@@ -223,6 +254,7 @@ driver-alertness-detection/
 │   ├── evaluate.py                # Metrics, confusion matrix, ROC curve
 │   ├── benchmark_cew.py           # EAR eye-state benchmark on the CEW dataset
 │   ├── benchmark_fairface.py      # EAR differences across race, gender and age (FairFace)
+│   ├── make_parity_fixtures.py    # Builds the JS/Python parity test data
 │   └── run_webcam.py              # Standalone OpenCV demo (no Flask)
 │
 ├── src/
@@ -240,11 +272,21 @@ driver-alertness-detection/
 │       ├── logger.py              # Structured logging setup
 │       └── metrics.py             # Accuracy, precision, recall helpers
 │
+├── static/js/
+│   ├── face_tracker.js            # MediaPipe Face Landmarker in the browser
+│   ├── face_metrics.js            # EAR, MAR, head pose, confidence (port of landmark_extractor.py)
+│   ├── alert_logic.js             # Calibration, PERCLOS and alert rules
+│   ├── alert_sound.js             # Web Audio alerts
+│   └── dashboard.js               # Dashboard UI
+│
 ├── templates/
 │   └── index.html                 # Web dashboard UI
 │
-├── tests/                         # 40+ pytest tests
+├── tests/                         # 140+ pytest tests, Node tests in tests/js
 │   ├── conftest.py                # Fixtures and dependency mocks
+│   ├── fixtures/                  # JS/Python parity data
+│   ├── js/                        # Node tests for the dashboard JavaScript
+│   ├── test_face_metrics_parity.py
 │   ├── test_model.py
 │   ├── test_landmark_extractor.py
 │   ├── test_feature_engineering.py
@@ -348,7 +390,7 @@ Liveness probe. Safe to use as a Docker / Kubernetes readiness target.
 
 ### `POST /predict`
 
-Accepts a base64-encoded image frame and returns computed facial metrics.
+Accepts a base64-encoded image frame and returns computed facial metrics using the Python pipeline. The dashboard does not call it (it computes the same fields in the browser); it is there for scripts and other systems that want to send frames to a server.
 
 **Request body `application/json`:**
 ```json
@@ -672,7 +714,7 @@ make format
 
 ## Related work
 
-Eye Aspect Ratio comes from Soukupová and Čech, [Real-Time Eye Blink Detection using Facial Landmarks](https://cmp.felk.cvut.cz/ftp/articles/cech/Soukupova-TR-2016-05.pdf) (2016), and became a popular starter project through a 2017 PyImageSearch tutorial. Most open-source versions are a single script with a fixed EAR threshold (often 0.25) and a fixed frame count, and few report results on a public dataset. This project differs in four ways: it runs in the browser against a REST API, it calibrates the threshold to each user, it uses PERCLOS (the share of time the eyes are closed, a standard fatigue measure) and time-based microsleep and distraction alerts instead of frame counts, and it is benchmarked on CEW and checked for differences across race, gender and age on FairFace above. Calibrating EAR and MAR thresholds per driver is also the idea behind [Improving Driver Drowsiness Detection via Personalized EAR/MAR Thresholds and CNN-Based Classification](https://arxiv.org/abs/2604.22479) (2026).
+Eye Aspect Ratio comes from Soukupová and Čech, [Real-Time Eye Blink Detection using Facial Landmarks](https://cmp.felk.cvut.cz/ftp/articles/cech/Soukupova-TR-2016-05.pdf) (2016), and became a popular starter project through a 2017 PyImageSearch tutorial. Most open-source versions are a single script with a fixed EAR threshold (often 0.25) and a fixed frame count, and few report results on a public dataset. This project differs in four ways: it runs entirely in the browser so no video is uploaded, it calibrates the threshold to each user, it uses PERCLOS (the share of time the eyes are closed, a standard fatigue measure) and time-based microsleep and distraction alerts instead of frame counts, and it is benchmarked on CEW and checked for differences across race, gender and age on FairFace above. Calibrating EAR and MAR thresholds per driver is also the idea behind [Improving Driver Drowsiness Detection via Personalized EAR/MAR Thresholds and CNN-Based Classification](https://arxiv.org/abs/2604.22479) (2026).
 
 ---
 

@@ -11,7 +11,10 @@
     <div class="container">
         <!-- Header -->
         <header class="header">
-            <h1>Driver Alertness Monitoring</h1>
+            <div>
+                <h1>Driver Alertness Monitoring</h1>
+                <p class="privacy-note">Runs entirely in your browser. Your video never leaves your device.</p>
+            </div>
             <div class="header-controls">
                 <button id="startBtn" class="btn btn-primary">Start Monitoring</button>
                 <button id="stopBtn" class="btn btn-secondary" disabled>Stop Monitoring</button>
@@ -108,6 +111,8 @@
         </div>
     </div>
 
+    <script src="/static/js/face_metrics.js"></script>
+    <script src="/static/js/face_tracker.js"></script>
     <script src="/static/js/alert_logic.js"></script>
     <script src="/static/js/alert_sound.js"></script>
     <script src="/static/js/dashboard.js"></script>

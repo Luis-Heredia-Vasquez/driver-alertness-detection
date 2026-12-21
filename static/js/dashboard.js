@@ -1,12 +1,11 @@
 /**
  * Driver Alertness Monitoring Dashboard
- * Streams webcam frames to /predict, draws the eye landmarks and decides
- * when to warn the driver (rules live in alert_logic.js).
+ * Runs face tracking on each webcam frame in the browser (face_tracker.js),
+ * draws the eye landmarks and decides when to warn the driver (rules live in
+ * alert_logic.js). The video never leaves this device.
  */
 
-const CAPTURE_WIDTH = 320;      // frames are downscaled before upload; FaceMesh doesn't need more
-const CAPTURE_INTERVAL_MS = 100;
-const SERVER_ERROR_LIMIT = 5;
+const TRACKING_ERROR_LIMIT = 5;
 
 class DashboardManager {
     constructor() {
@@ -15,13 +14,13 @@ class DashboardManager {
         this.video = null;
         this.stream = null;
         this.drawRaf = null;
-        this.captureTimer = null;
-        this.requestInFlight = false;
-        this.serverErrors = 0;
+        this.lastVideoTime = -1;
+        this.trackingErrors = 0;
         this.lastResult = null;
 
         this.monitor = new AlertMonitor();
         this.sound = new AlertSound();
+        this.tracker = new FaceTracker();
 
         // Statistics
         this.sessionStart = null;
@@ -31,9 +30,6 @@ class DashboardManager {
         this.processedFrames = 0;
         this.lastFpsTime = Date.now();
         this.lastStatus = 'idle';
-
-        // Offscreen canvas used to grab clean frames (without the overlay)
-        this.captureCanvas = document.createElement('canvas');
 
         this.initializeUI();
     }
@@ -124,6 +120,10 @@ class DashboardManager {
         this.startBtn.disabled = true;
         this.setBanner('idle', 'STARTING', 'Waiting for camera permission...');
 
+        // Download the face model while the camera permission prompt is open
+        const trackerReady = this.tracker.load();
+        trackerReady.catch(() => {});
+
         let stream;
         try {
             stream = await navigator.mediaDevices.getUserMedia({
@@ -132,6 +132,20 @@ class DashboardManager {
         } catch (err) {
             this.startBtn.disabled = false;
             this.showError(this.cameraErrorMessage(err));
+            return;
+        }
+
+        if (!this.tracker.ready) {
+            this.setBanner('idle', 'LOADING', 'Loading the face tracking model (about 4 MB, cached after the first time)...');
+        }
+        try {
+            await trackerReady;
+            this.log(`Face tracking ready (${this.tracker.delegate})`);
+        } catch (err) {
+            stream.getTracks().forEach(t => t.stop());
+            this.startBtn.disabled = false;
+            this.showError('Could not load the face tracking model. Check your internet connection and press Start again.');
+            this.log(`Model load error: ${err.message}`);
             return;
         }
 
@@ -167,7 +181,8 @@ class DashboardManager {
         this.alertCount = 0;
         this.confidenceValues = [];
         this.perclosValues = [];
-        this.serverErrors = 0;
+        this.trackingErrors = 0;
+        this.lastVideoTime = -1;
         this.lastResult = null;
         this.lastStatus = 'idle';
         this.monitor.recalibrate();
@@ -177,7 +192,6 @@ class DashboardManager {
         this.recalibrateBtn.disabled = false;
 
         this.drawLoop();
-        this.captureLoop();
         this.updateStatsLoop();
     }
 
@@ -185,7 +199,6 @@ class DashboardManager {
         if (!this.isMonitoring) return;
         this.isMonitoring = false;
         cancelAnimationFrame(this.drawRaf);
-        clearTimeout(this.captureTimer);
         this.sound.stopAlarm();
         if (this.stream) {
             this.stream.getTracks().forEach(t => t.stop());
@@ -250,66 +263,42 @@ class DashboardManager {
         }
     }
 
+    // Each new video frame is analysed right here, so the overlay and the
+    // numbers always describe the frame on screen
     drawLoop = () => {
         if (!this.isMonitoring || !this.video) return;
-        this.ctx.drawImage(this.video, 0, 0, this.canvas.width, this.canvas.height);
+        const video = this.video;
+        if (!this.paused && video.readyState >= 2 && video.currentTime !== this.lastVideoTime) {
+            this.lastVideoTime = video.currentTime;
+            this.analyseFrame(video);
+        }
+        this.ctx.drawImage(video, 0, 0, this.canvas.width, this.canvas.height);
         if (this.lastResult) this.drawOverlay(this.lastResult);
         if (this.paused) this.drawPausedOverlay();
         this.drawRaf = requestAnimationFrame(this.drawLoop);
     };
 
-    // One request at a time: a slow server gets fewer frames instead of a growing queue
-    captureLoop = () => {
-        if (!this.isMonitoring) return;
-        if (!this.paused && !this.requestInFlight && this.video && this.video.readyState >= 2) {
-            this.sendFrame(this.grabFrame());
-        }
-        this.captureTimer = setTimeout(this.captureLoop, CAPTURE_INTERVAL_MS);
-    };
-
-    grabFrame() {
-        const vw = this.video.videoWidth || 640;
-        const vh = this.video.videoHeight || 480;
-        const scale = Math.min(1, CAPTURE_WIDTH / vw);
-        this.captureCanvas.width = Math.round(vw * scale);
-        this.captureCanvas.height = Math.round(vh * scale);
-        this.captureCanvas.getContext('2d').drawImage(this.video, 0, 0, this.captureCanvas.width, this.captureCanvas.height);
-        return this.captureCanvas.toDataURL('image/jpeg', 0.7);
-    }
-
-    async sendFrame(imageData) {
-        this.requestInFlight = true;
+    analyseFrame(video) {
+        let result;
         try {
-            const response = await fetch('/predict', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ data: imageData })
-            });
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            const result = await response.json();
-            this.serverErrors = 0;
-            if (this.isMonitoring && !this.paused) this.processResult(result);
+            result = this.tracker.detect(video, performance.now());
+            this.trackingErrors = 0;
         } catch (err) {
-            this.serverErrors++;
-            this.log(`Prediction error: ${err.message}`);
-            if (this.serverErrors === SERVER_ERROR_LIMIT) {
+            this.trackingErrors++;
+            this.log(`Tracking error: ${err.message}`);
+            if (this.trackingErrors === TRACKING_ERROR_LIMIT) {
                 this.sound.stopAlarm();
-                this.setBanner('idle', 'NO SERVER', 'The analysis server is not responding. Retrying...');
+                this.setBanner('idle', 'TRACKING ERROR', 'Face tracking stopped working. Press Stop, then Start again.');
                 this.lastStatus = 'idle';
             }
-        } finally {
-            this.requestInFlight = false;
+            return;
         }
+        this.processResult(result);
     }
 
     processResult(result) {
         this.lastResult = result;
         this.countFrame();
-
-        if (result.landmarks_available === false) {
-            this.setBanner('idle', 'UNAVAILABLE', 'Face tracking is not installed on the server.');
-            return;
-        }
 
         const earLeft = result.ear_left || 0;
         const earRight = result.ear_right || 0;
