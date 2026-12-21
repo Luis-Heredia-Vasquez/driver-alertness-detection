@@ -11,7 +11,7 @@ app_port: 7860
 
 # Driver Alertness Detection
 
-**Real-time driver drowsiness detection from facial landmarks. Runs entirely in your browser: the video never leaves your device.**
+**Driver drowsiness detection from facial landmarks (EAR, MAR, PERCLOS, head pose), computed client-side with MediaPipe.**
 
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square&logo=python&logoColor=white)](https://python.org)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.x-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)](https://pytorch.org)
@@ -23,7 +23,7 @@ app_port: 7860
 [![Tests](https://img.shields.io/badge/Tests-140%2B%20passing-success?style=flat-square)](tests/)
 [![License](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE)
 
-**[Live demo](https://driver-alertness.vercel.app/)** (allow the camera; nothing is uploaded)
+**[Live demo](https://driver-alertness.vercel.app/)** (needs camera access; frames are processed in the browser, not sent to a server)
 
 [Quick Start](#quick-start) · [API Reference](#api-reference) · [Results](#results) · [Docker](#docker-deployment) · [Training](#training)
 
@@ -33,17 +33,17 @@ app_port: 7860
 
 ## Overview
 
-Driver Alertness Detection is a computer vision pipeline that monitors drivers in real-time and triggers drowsiness alerts before fatigue-related incidents occur. It tracks Eye Aspect Ratio (EAR), Mouth Aspect Ratio (MAR), PERCLOS, and 3-axis head pose from **MediaPipe** face landmarks.
+Driver Alertness Detection watches a driver through a webcam and raises an alert when the eyes stay closed, the driver yawns or looks away. It tracks Eye Aspect Ratio (EAR), Mouth Aspect Ratio (MAR), PERCLOS, and 3-axis head pose from **MediaPipe** face landmarks.
 
-The live dashboard runs face tracking in the browser with the [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker/web_js) (WebAssembly, GPU when available). Webcam frames are analysed on your own device and are never uploaded, so it works the same on a laptop or a phone and adds no network delay. The Python version of the same measurements (`src/preprocessing/landmark_extractor.py`) is kept for the benchmarks, the REST API and the OpenCV webcam demo, and a test checks that both versions compute the same numbers.
+The live dashboard runs face tracking in the browser with the [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker/web_js) (WebAssembly, GPU when available). All processing happens client-side; no video is sent to a server, so there is no upload latency and the server only hosts static files. The Python version of the same measurements (`src/preprocessing/landmark_extractor.py`) is kept for the benchmarks, the REST API and the OpenCV webcam demo, and a test checks that both versions compute the same numbers.
 
 **Key capabilities**
 
-- Browser dashboard that runs face tracking locally and shows live EAR / MAR / PERCLOS with colour-coded alert status; no video is sent anywhere
+- Browser dashboard that runs face tracking locally and shows live EAR / MAR / PERCLOS with colour-coded alert status
 - Per-user calibration: the first 3 seconds learn your open-eye EAR and head pose, so glasses or narrow eyes don't cause false alarms
 - Time-based alerts: eyes closed > 0.5 s, microsleep > 1.5 s, PERCLOS over 20% of the last 30 s, long yawns, looking away or leaving the frame for 2 s
 - Audio alerts made with the Web Audio API (chime, beep, and an alarm that speeds up), with a mute toggle
-- Handles the awkward cases: no face, several faces (tracks the closest), low light, low tracking confidence, camera denied or busy, hidden tab, face model failing to load
+- Handles edge cases: no face, several faces (tracks the closest), low light, low tracking confidence, camera denied or busy, hidden tab, face model failing to load
 - Optional REST API endpoint (`POST /predict`) running the Python version, for per-frame integration into dashcam systems or vehicle telemetry pipelines
 - Optional SimpleCNN eye-state classifier with a training and evaluation pipeline (the live demo uses the landmark rules above)
 - Docker-ready deployment with optional Nginx reverse proxy; non-root image, built-in `/health` probe
@@ -716,7 +716,7 @@ make format
 
 ## Related work
 
-Eye Aspect Ratio comes from Soukupová and Čech, [Real-Time Eye Blink Detection using Facial Landmarks](https://cmp.felk.cvut.cz/ftp/articles/cech/Soukupova-TR-2016-05.pdf) (2016), and became a popular starter project through a 2017 PyImageSearch tutorial. Most open-source versions are a single script with a fixed EAR threshold (often 0.25) and a fixed frame count, and few report results on a public dataset. This project differs in four ways: it runs entirely in the browser so no video is uploaded, it calibrates the threshold to each user, it uses PERCLOS (the share of time the eyes are closed, a standard fatigue measure) and time-based microsleep and distraction alerts instead of frame counts, and it is benchmarked on CEW and checked for differences across race, gender and age on FairFace above. Calibrating EAR and MAR thresholds per driver is also the idea behind [Improving Driver Drowsiness Detection via Personalized EAR/MAR Thresholds and CNN-Based Classification](https://arxiv.org/abs/2604.22479) (2026).
+Eye Aspect Ratio comes from Soukupová and Čech, [Real-Time Eye Blink Detection using Facial Landmarks](https://cmp.felk.cvut.cz/ftp/articles/cech/Soukupova-TR-2016-05.pdf) (2016), and became a popular starter project through a 2017 PyImageSearch tutorial. Most open-source versions are a single script with a fixed EAR threshold (often 0.25) and a fixed frame count, and few report results on a public dataset. This project differs in four ways: detection runs client-side in the browser, it calibrates the threshold to each user, it uses PERCLOS (the share of time the eyes are closed, a standard fatigue measure) and time-based microsleep and distraction alerts instead of frame counts, and it is benchmarked on CEW and checked for differences across race, gender and age on FairFace above. Calibrating EAR and MAR thresholds per driver is also the idea behind [Improving Driver Drowsiness Detection via Personalized EAR/MAR Thresholds and CNN-Based Classification](https://arxiv.org/abs/2604.22479) (2026).
 
 ---
 

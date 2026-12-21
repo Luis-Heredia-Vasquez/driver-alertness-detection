@@ -1,7 +1,7 @@
 /**
  * Runs MediaPipe Face Landmarker in the browser (WebAssembly, GPU when
  * available) and turns each video frame into the metrics in face_metrics.js.
- * Frames are processed on this device; nothing is uploaded.
+ * Frames are processed client-side and not uploaded.
  */
 
 const TASKS_VISION_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0';

@@ -2,7 +2,7 @@
  * Driver Alertness Monitoring Dashboard
  * Runs face tracking on each webcam frame in the browser (face_tracker.js),
  * draws the eye landmarks and decides when to warn the driver (rules live in
- * alert_logic.js). The video never leaves this device.
+ * alert_logic.js). No frames are sent to the server.
  */
 
 const TRACKING_ERROR_LIMIT = 5;
