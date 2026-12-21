@@ -11,7 +11,7 @@ app_port: 7860
 
 # Driver Alertness Detection
 
-**Driver drowsiness detection from facial landmarks (EAR, MAR, PERCLOS, head pose), computed client-side with MediaPipe.**
+**Driver drowsiness detection from facial landmarks**
 
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square&logo=python&logoColor=white)](https://python.org)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.x-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)](https://pytorch.org)
@@ -23,7 +23,7 @@ app_port: 7860
 [![Tests](https://img.shields.io/badge/Tests-140%2B%20passing-success?style=flat-square)](tests/)
 [![License](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE)
 
-**[Live demo](https://driver-alertness.vercel.app/)** (needs camera access; frames are processed in the browser, not sent to a server)
+**[Live demo](https://huggingface.co/spaces/Luis1001/driver-alertness-detection)**
 
 [Quick Start](#quick-start) · [API Reference](#api-reference) · [Results](#results) · [Docker](#docker-deployment) · [Training](#training)
 
@@ -35,7 +35,7 @@ app_port: 7860
 
 Driver Alertness Detection watches a driver through a webcam and raises an alert when the eyes stay closed, the driver yawns or looks away. It tracks Eye Aspect Ratio (EAR), Mouth Aspect Ratio (MAR), PERCLOS, and 3-axis head pose from **MediaPipe** face landmarks.
 
-The live dashboard runs face tracking in the browser with the [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker/web_js) (WebAssembly, GPU when available). All processing happens client-side; no video is sent to a server, so there is no upload latency and the server only hosts static files. The Python version of the same measurements (`src/preprocessing/landmark_extractor.py`) is kept for the benchmarks, the REST API and the OpenCV webcam demo, and a test checks that both versions compute the same numbers.
+The live dashboard runs face tracking in the browser with the [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker/web_js) (WebAssembly, GPU when available). Frames are not sent to the server. The Python version of the same measurements (`src/preprocessing/landmark_extractor.py`) is kept for the benchmarks, the REST API and the OpenCV webcam demo, and a test checks that both versions compute the same numbers.
 
 **Key capabilities**
 
@@ -226,7 +226,7 @@ make serve
 # → http://localhost:5000
 ```
 
-You don't need the server to use it: the [live demo](https://driver-alertness.vercel.app/) is the same page deployed as a static site on Vercel (`vercel.json` runs `scripts/build_static.sh`, which copies `templates/index.html` and `static/` into `_site/`) on every push to `main`. Locally, the server only hosts the page; open it, press **Start Monitoring** and allow the camera. The face model (about 4 MB) is downloaded once from Google's CDN and cached by the browser. Cameras need a secure page, so use `localhost` or HTTPS.
+The page can also be hosted as a static site without the server: `scripts/build_static.sh` copies `templates/index.html` and `static/` into `_site/`, and `vercel.json` uses it for Vercel. Locally, the server only hosts the page; open it, press **Start Monitoring** and allow the camera. The face model (about 4 MB) is downloaded once from Google's CDN and cached by the browser. Cameras need a secure page, so use `localhost` or HTTPS.
 
 **Webcam demo** (standalone, no Flask required):
 ```bash
