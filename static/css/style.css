@@ -52,6 +52,12 @@ body {
     text-shadow: 0 0 10px rgba(0, 212, 255, 0.3);
 }
 
+.byline {
+    margin-top: 6px;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
 .header-controls {
     display: flex;
     flex-wrap: wrap;
