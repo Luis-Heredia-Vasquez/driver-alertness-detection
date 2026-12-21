@@ -94,11 +94,6 @@ def create_app():
     def index():
         return render_template('index.html')
 
-    @app.route('/fleet.html')
-    def fleet():
-        """Fleet dashboard demo with generated data."""
-        return render_template('fleet.html')
-
     @app.route('/health')
     def health():
         """Health check endpoint."""

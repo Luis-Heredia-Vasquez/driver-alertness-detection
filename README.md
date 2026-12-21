@@ -49,10 +49,9 @@ The live dashboard runs face tracking in the browser with the [MediaPipe Face La
 - Fatigue score from 0 to 100 that combines PERCLOS (30%), nods (20%), yawns (15%), long eye closures and microsleeps (15%), blink rate (10%) and slow blinks (10%) over the last 5 minutes, smoothed over about 10 s; 60 or more is reported as drowsy
 - Session report when you press Stop: summary, fatigue timeline with each warning, CSV download and a print view for saving as PDF
 - Suggested action when fatigue builds up: plan a break (moderate) or stop and rest (high score or any microsleep)
-- "This alert was wrong" button. A dispute only adds a flag: the warning stays in the report and CSV, its events still count in the fatigue score, and microsleeps cannot be disputed. The fleet demo flags drivers who dispute far more than the rest for review
+- "This alert was wrong" button. A dispute only adds a flag: the warning stays in the report and CSV, its events still count in the fatigue score, and microsleeps cannot be disputed
 - Share report: the phone's share sheet (CSV plus a text summary) or an email draft. Nothing is sent unless the driver chooses to
 - First-run guide (camera placement, calibration, what each warning means) and a disclaimer that this is not a certified safety device
-- Fleet dashboard demo (`fleet.html`) with 12 generated drivers: who needs a break now, fatigue events per driving hour by time of day, and a ranking by weighted events. It shows how a fleet version would work with events only (no video), driver consent, and the data used for shift planning rather than discipline
 - Driving mode for a phone on a dashboard mount: full screen, only the video and status, a full-screen warning, vibration on alerts, and the screen kept on with the Wake Lock API
 - Audio alerts made with the Web Audio API (chime, beep, and an alarm that speeds up), with a mute toggle
 - Handles edge cases: no face, several faces (tracks the closest), low light, low tracking confidence, camera denied or busy, hidden tab, face model failing to load
@@ -83,7 +82,6 @@ Everything in this chain runs on the user's device. The Flask server only serves
 | `static/js/face_metrics.js` | EAR, MAR, head pose, brightness and tracking confidence; a port of `landmark_extractor.py` |
 | `static/js/alert_logic.js` | Per-user calibration, PERCLOS, blinks, nods, yawns, distraction rules and the fatigue score |
 | `static/js/session_report.js` | Records the session and builds the report, CSV and shared summary |
-| `static/js/fleet_data.js`, `fleet.js` | Generated demo fleet and the fleet dashboard |
 | `static/js/dashboard.js` | Camera, drawing, charts, session statistics |
 
 **Python pipeline (benchmarks, API, OpenCV demo)**
@@ -297,14 +295,11 @@ driver-alertness-detection/
 │   ├── face_metrics.js            # EAR, MAR, head pose, confidence (port of landmark_extractor.py)
 │   ├── alert_logic.js             # Calibration, PERCLOS, blinks, nods, fatigue score and alert rules
 │   ├── session_report.js          # End-of-session report, CSV and shared summary
-│   ├── fleet_data.js              # Generated demo fleet and its summary numbers
-│   ├── fleet.js                   # Fleet dashboard page
 │   ├── alert_sound.js             # Web Audio alerts
 │   └── dashboard.js               # Dashboard UI
 │
 ├── templates/
-│   ├── index.html                 # Web dashboard UI
-│   └── fleet.html                 # Fleet dashboard demo (generated data)
+│   └── index.html                 # Web dashboard UI
 │
 ├── tests/                         # 140+ pytest tests, Node tests in tests/js
 │   ├── conftest.py                # Fixtures and dependency mocks

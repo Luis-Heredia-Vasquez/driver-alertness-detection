@@ -46,12 +46,6 @@ class TestHealthEndpoint:
         assert response.status_code == 200
         assert b'<!DOCTYPE' in response.data or b'<html' in response.data
 
-    def test_fleet_demo_route(self, client):
-        """The fleet dashboard demo page is served."""
-        response = client.get('/fleet.html')
-        assert response.status_code == 200
-        assert b'Fleet Fatigue Dashboard' in response.data
-
     def test_index_returns_html(self, client):
         """Test index returns HTML content type."""
         response = client.get('/')
