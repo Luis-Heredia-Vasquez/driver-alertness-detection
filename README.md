@@ -23,7 +23,7 @@ app_port: 7860
 [![Tests](https://img.shields.io/badge/Tests-140%2B%20passing-success?style=flat-square)](tests/)
 [![License](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE)
 
-**[Live demo](https://luis-heredia-vasquez.github.io/driver-alertness-detection/)** (allow the camera; nothing is uploaded)
+**[Live demo](https://driver-alertness.vercel.app/)** (allow the camera; nothing is uploaded)
 
 [Quick Start](#quick-start) · [API Reference](#api-reference) · [Results](#results) · [Docker](#docker-deployment) · [Training](#training)
 
@@ -226,7 +226,7 @@ make serve
 # → http://localhost:5000
 ```
 
-You don't need the server to use it: the [live demo](https://luis-heredia-vasquez.github.io/driver-alertness-detection/) is the same page published as a static site on GitHub Pages by `.github/workflows/pages.yml` on every push to `main`. Locally, the server only hosts the page; open it, press **Start Monitoring** and allow the camera. The face model (about 4 MB) is downloaded once from Google's CDN and cached by the browser. Cameras need a secure page, so use `localhost` or HTTPS.
+You don't need the server to use it: the [live demo](https://driver-alertness.vercel.app/) is the same page deployed as a static site on Vercel (`vercel.json` runs `scripts/build_static.sh`, which copies `templates/index.html` and `static/` into `_site/`) on every push to `main`. Locally, the server only hosts the page; open it, press **Start Monitoring** and allow the camera. The face model (about 4 MB) is downloaded once from Google's CDN and cached by the browser. Cameras need a secure page, so use `localhost` or HTTPS.
 
 **Webcam demo** (standalone, no Flask required):
 ```bash

@@ -85,3 +85,7 @@ screenshot_*.png
 
 # Per-image benchmark values (CEW may not be redistributed)
 results/*/per_image.csv
+
+# Static build for Vercel
+_site/
+.vercel/
