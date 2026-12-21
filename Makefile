@@ -10,6 +10,7 @@ help:
 	@echo "  make install           - Install dependencies"
 	@echo ""
 	@echo "Training & Evaluation:"
+	@echo "  make test-js           - Run the dashboard JavaScript tests (needs Node.js)"
 	@echo "  make train             - Train model with default config"
 	@echo "  make train-resume      - Resume training from checkpoint"
 	@echo "  make evaluate          - Evaluate best model"
@@ -64,6 +65,9 @@ serve:
 
 test:
 	pytest -q
+
+test-js:
+	node --test tests/js/*.test.js
 
 test-cov:
 	pytest --cov=src --cov-report=html --cov-report=term-missing tests/
