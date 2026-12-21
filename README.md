@@ -43,7 +43,12 @@ The live dashboard runs face tracking in the browser with the [MediaPipe Face La
 
 - Browser dashboard that runs face tracking locally and shows live EAR / MAR / PERCLOS with colour-coded alert status
 - Per-user calibration: the first 3 seconds learn your open-eye EAR and head pose, so glasses or narrow eyes don't cause false alarms
-- Time-based alerts: eyes closed > 0.5 s, microsleep > 1.5 s, PERCLOS over 20% of the last 30 s, long yawns, looking away or leaving the frame for 2 s
+- Time-based alerts: eyes closed > 0.5 s, microsleep > 1.5 s, PERCLOS over 20% of the last 30 s, long yawns, looking away or leaving the frame for 2 s, looking down (e.g. at a phone) for 2 s
+- Head nods: the head dropping 20 degrees below the calibrated pose and coming back within 1.5 s. One nod is a drowsy warning, two in a minute an alert
+- Blink rate and slow blinks (300 to 500 ms) over the last minute
+- Fatigue score from 0 to 100 that combines PERCLOS (30%), nods (20%), yawns (15%), long eye closures and microsleeps (15%), blink rate (10%) and slow blinks (10%) over the last 5 minutes, smoothed over about 10 s; 60 or more is reported as drowsy
+- Session report when you press Stop: summary, fatigue timeline with each warning, CSV download and a print view for saving as PDF
+- Driving mode for a phone on a dashboard mount: full screen, only the video and status, a full-screen warning, vibration on alerts, and the screen kept on with the Wake Lock API
 - Audio alerts made with the Web Audio API (chime, beep, and an alarm that speeds up), with a mute toggle
 - Handles edge cases: no face, several faces (tracks the closest), low light, low tracking confidence, camera denied or busy, hidden tab, face model failing to load
 - Optional REST API endpoint (`POST /predict`) running the Python version, for per-frame integration into dashcam systems or vehicle telemetry pipelines
@@ -71,7 +76,8 @@ Everything in this chain runs on the user's device. The Flask server only serves
 |------|--------------|
 | `static/js/face_tracker.js` | Loads Face Landmarker and runs it on each new video frame |
 | `static/js/face_metrics.js` | EAR, MAR, head pose, brightness and tracking confidence; a port of `landmark_extractor.py` |
-| `static/js/alert_logic.js` | Per-user calibration, PERCLOS, microsleep, yawn and distraction rules |
+| `static/js/alert_logic.js` | Per-user calibration, PERCLOS, blinks, nods, yawns, distraction rules and the fatigue score |
+| `static/js/session_report.js` | Records the session and builds the report and CSV |
 | `static/js/dashboard.js` | Camera, drawing, charts, session statistics |
 
 **Python pipeline (benchmarks, API, OpenCV demo)**
@@ -204,6 +210,10 @@ The formulas exist twice, in `static/js/face_metrics.js` and `src/preprocessing/
 
 One difference is by design: head pose. The browser reads it from Face Landmarker's facial transformation matrix (MediaPipe's own 3D face fit), while the Python version, built on the older FaceMesh API, fits six points with `cv2.solvePnP`. Both are converted to pitch, yaw and roll with the same function and sign convention, which the parity test covers. On the same face the two can differ by several degrees (the six point fit is rougher), which matters little because the alerts compare head pose to each user's own calibrated pose.
 
+### Night driving
+
+The page warns when the image is dark (mean brightness below 40 of 255) and tracking confidence drops with brightness, reaching 0 below 25. The eye rules skip low-confidence frames, so in a very dark cabin the page stops judging the eyes instead of raising false alarms. In a test with a photo dimmed to a mean brightness of 10, Face Landmarker still found the face, so brightening frames in software did not help and is not included; noise and motion blur in real night footage are the bigger problem. A dim cabin light helps, and an infrared (IR) webcam with its own IR light should work, since Face Landmarker also found the face in a dark, noisy grayscale version of the same photo.
+
 ---
 
 ## Quick Start
@@ -279,7 +289,8 @@ driver-alertness-detection/
 ├── static/js/
 │   ├── face_tracker.js            # MediaPipe Face Landmarker in the browser
 │   ├── face_metrics.js            # EAR, MAR, head pose, confidence (port of landmark_extractor.py)
-│   ├── alert_logic.js             # Calibration, PERCLOS and alert rules
+│   ├── alert_logic.js             # Calibration, PERCLOS, blinks, nods, fatigue score and alert rules
+│   ├── session_report.js          # End-of-session report and CSV
 │   ├── alert_sound.js             # Web Audio alerts
 │   └── dashboard.js               # Dashboard UI
 │

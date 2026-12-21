@@ -21,6 +21,9 @@ class DashboardManager {
         this.monitor = new AlertMonitor();
         this.sound = new AlertSound();
         this.tracker = new FaceTracker();
+        this.recorder = null;
+        this.wakeLock = null;
+        this.lastStats = null;
 
         // Statistics
         this.sessionStart = null;
@@ -42,6 +45,16 @@ class DashboardManager {
         this.stopBtn = document.getElementById('stopBtn');
         this.recalibrateBtn = document.getElementById('recalibrateBtn');
         this.muteBtn = document.getElementById('muteBtn');
+        this.drivingBtn = document.getElementById('drivingBtn');
+        this.bigAlert = document.getElementById('bigAlert');
+        this.blinkRateEl = document.getElementById('blinkRate');
+        this.fatigueEl = document.getElementById('fatigue');
+        this.slowBlinksEl = document.getElementById('slowBlinks');
+        this.nodsYawnsEl = document.getElementById('nodsYawns');
+        this.reportEl = document.getElementById('report');
+        this.reportSummaryEl = document.getElementById('reportSummary');
+        this.reportTimelineEl = document.getElementById('reportTimeline');
+        this.reportWarningsEl = document.getElementById('reportWarnings');
         this.alertBanner = document.getElementById('alertBanner');
         this.alertStatus = document.getElementById('alertStatus');
         this.alertMessage = document.getElementById('alertMessage');
@@ -65,6 +78,9 @@ class DashboardManager {
         this.stopBtn.addEventListener('click', () => this.stop());
         this.recalibrateBtn.addEventListener('click', () => this.recalibrate());
         this.muteBtn.addEventListener('click', () => this.toggleMute());
+        this.drivingBtn.addEventListener('click', () => this.toggleDrivingMode());
+        document.getElementById('downloadCsvBtn').addEventListener('click', () => this.downloadCsv());
+        document.getElementById('printBtn').addEventListener('click', () => window.print());
         document.addEventListener('visibilitychange', () => this.onVisibilityChange());
         this.updateMuteButton();
 
@@ -75,7 +91,7 @@ class DashboardManager {
         // Charts are a nice extra: if the Chart.js CDN is blocked, monitoring still works
         if (typeof Chart === 'undefined') {
             this.log('Chart.js did not load; charts are disabled');
-            this.earChart = this.confidenceChart = null;
+            this.earChart = this.confidenceChart = this.fatigueChart = null;
             return;
         }
         const commonOptions = {
@@ -105,6 +121,12 @@ class DashboardManager {
             type: 'line',
             data: { labels: [], datasets: [line('Tracking confidence', '#10b981')] },
             options: { ...commonOptions, scales: { x: { display: false }, y: { min: 0, max: 1.0 } } }
+        });
+
+        this.fatigueChart = new Chart(document.getElementById('fatigueChart').getContext('2d'), {
+            type: 'line',
+            data: { labels: [], datasets: [line('Fatigue score', '#f59e0b')] },
+            options: { ...commonOptions, scales: { x: { display: false }, y: { min: 0, max: 100 } } }
         });
     }
 
@@ -185,8 +207,12 @@ class DashboardManager {
         this.lastVideoTime = -1;
         this.lastResult = null;
         this.lastStatus = 'idle';
+        this.lastStats = null;
         this.monitor.recalibrate();
         this.clearCharts();
+        this.recorder = new SessionRecorder(Date.now());
+        this.reportEl.hidden = true;
+        this.requestWakeLock();
 
         this.stopBtn.disabled = false;
         this.recalibrateBtn.disabled = false;
@@ -205,6 +231,9 @@ class DashboardManager {
             this.stream = null;
         }
         this.video = null;
+        this.releaseWakeLock();
+        this.showBigAlert(null);
+        this.renderReport();
         this.startBtn.disabled = false;
         this.stopBtn.disabled = true;
         this.recalibrateBtn.disabled = true;
@@ -226,6 +255,38 @@ class DashboardManager {
         this.updateMuteButton();
     }
 
+    // Driving mode: video and warnings only, full screen, for a phone on a dashboard mount
+    toggleDrivingMode() {
+        const on = document.body.classList.toggle('driving');
+        this.drivingBtn.setAttribute('aria-pressed', String(on));
+        this.drivingBtn.textContent = on ? 'Exit driving mode' : 'Driving mode';
+        if (on && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+            document.documentElement.requestFullscreen().catch(() => {});
+        } else if (!on && document.fullscreenElement && document.exitFullscreen) {
+            document.exitFullscreen().catch(() => {});
+        }
+        if (!on) this.showBigAlert(null);
+    }
+
+    // Keep the screen on while monitoring (phones dim and lock otherwise)
+    async requestWakeLock() {
+        if (!('wakeLock' in navigator) || this.wakeLock) return;
+        try {
+            this.wakeLock = await navigator.wakeLock.request('screen');
+            this.wakeLock.addEventListener('release', () => { this.wakeLock = null; });
+            this.log('Screen will stay on while monitoring');
+        } catch (err) {
+            this.log(`Screen wake lock not available: ${err.message}`);
+        }
+    }
+
+    releaseWakeLock() {
+        if (this.wakeLock) {
+            this.wakeLock.release().catch(() => {});
+            this.wakeLock = null;
+        }
+    }
+
     updateMuteButton() {
         this.muteBtn.textContent = this.sound.muted ? 'Sound: Off' : 'Sound: On';
         this.muteBtn.setAttribute('aria-pressed', String(this.sound.muted));
@@ -243,6 +304,7 @@ class DashboardManager {
         } else {
             this.paused = false;
             this.monitor.resetTimers();
+            this.requestWakeLock();   // the browser drops the wake lock when the tab is hidden
             this.log('Resumed');
         }
     }
@@ -312,20 +374,42 @@ class DashboardManager {
             this.updateCharts(earLeft, earRight, confidence);
         }
 
-        const decision = this.monitor.update(result, Date.now());
+        const now = Date.now();
+        const decision = this.monitor.update(result, now);
         if (this.monitor.calibrated) {
             this.perclosEl.textContent = (decision.perclos * 100).toFixed(1) + '%';
             if (result.face_detected) this.perclosValues.push(decision.perclos);
         }
+        if (decision.stats) this.showFatigueStats(decision.stats);
+        if (this.recorder) this.recorder.record(decision, now);
         this.setNotice(decision.notices);
         this.applyStatus(decision.status, decision.message);
     }
 
+    showFatigueStats(stats) {
+        this.lastStats = stats;
+        this.blinkRateEl.textContent = stats.blinkRate === null ? '--' : stats.blinkRate.toFixed(0);
+        this.fatigueEl.textContent = `${Math.round(stats.fatigue)} (${stats.fatigueLevel})`;
+        this.slowBlinksEl.textContent = stats.slowBlinkRatio === null ? '--' : `${Math.round(stats.slowBlinkRatio * 100)}%`;
+        this.nodsYawnsEl.textContent = `${stats.nods} / ${stats.yawns}`;
+    }
+
+    showBigAlert(status, message) {
+        const show = document.body.classList.contains('driving')
+            && (AlertMonitor.isAlarm(status) || status === 'drowsy');
+        this.bigAlert.hidden = !show;
+        if (!show) return;
+        this.bigAlert.textContent = message;
+        this.bigAlert.className = `big-alert ${status === 'drowsy' ? 'drowsy' : ''}`;
+    }
+
     applyStatus(status, message) {
+        this.showBigAlert(status, message);
         if (status !== this.lastStatus) {
             this.playSoundFor(status);
             if (AlertMonitor.isAlarm(status) && !AlertMonitor.isAlarm(this.lastStatus)) {
                 this.alertCount++;
+                if (navigator.vibrate) navigator.vibrate([300, 100, 300]);
             }
             this.log(`Status: ${status}`);
         }
@@ -371,7 +455,7 @@ class DashboardManager {
     }
 
     clearCharts() {
-        for (const chart of [this.earChart, this.confidenceChart]) {
+        for (const chart of [this.earChart, this.confidenceChart, this.fatigueChart]) {
             if (!chart) continue;
             chart.data.labels = [];
             chart.data.datasets.forEach(ds => { ds.data = []; });
@@ -486,6 +570,17 @@ class DashboardManager {
         const seconds = elapsed % 60;
         this.durationEl.textContent = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 
+        if (this.fatigueChart && this.lastStats && !this.paused) {
+            const chart = this.fatigueChart;
+            chart.data.labels.push(new Date().toLocaleTimeString());
+            chart.data.datasets[0].data.push(this.lastStats.fatigue);
+            if (chart.data.labels.length > 600) {        // last 10 minutes
+                chart.data.labels.shift();
+                chart.data.datasets[0].data.shift();
+            }
+            chart.update();
+        }
+
         const avg = values => values.reduce((a, b) => a + b, 0) / values.length;
         if (this.confidenceValues.length > 0) {
             this.avgConfidenceEl.textContent = (avg(this.confidenceValues) * 100).toFixed(1) + '%';
@@ -493,6 +588,53 @@ class DashboardManager {
         if (this.perclosValues.length > 0) {
             this.avgPerclosEl.textContent = (avg(this.perclosValues) * 100).toFixed(1) + '%';
         }
+    }
+
+    renderReport() {
+        const r = this.recorder;
+        if (!r || r.samples.length === 0) return;
+        const s = r.summary();
+        const pct = v => (v === null ? '--' : `${(v * 100).toFixed(1)}%`);
+        const num = (v, d = 0) => (v === null ? '--' : v.toFixed(d));
+        const items = [
+            ['Duration', formatDuration(s.durationMs)],
+            ['Warnings', s.warnings],
+            ['Avg PERCLOS', pct(s.avgPerclos)],
+            ['Avg fatigue', num(s.avgFatigue)],
+            ['Max fatigue', num(s.maxFatigue)],
+            ['Blinks / min', num(s.avgBlinkRate, 1)],
+            ['Slow blinks', `${s.slowBlinks} of ${s.blinks}`],
+            ['Nods', s.nods],
+            ['Yawns', s.yawns],
+            ['Eyes closed > 0.5 s', s.longClosures],
+            ['Microsleeps', s.microsleeps],
+        ];
+        this.reportSummaryEl.replaceChildren(...items.map(([label, value]) => {
+            const div = document.createElement('div');
+            const strong = document.createElement('strong');
+            strong.textContent = value;
+            div.append(strong, label);
+            return div;
+        }));
+        this.reportTimelineEl.innerHTML = r.timelineSVG();   // built from our own numbers; messages are escaped
+        this.reportWarningsEl.replaceChildren(...r.alerts.map(a => {
+            const li = document.createElement('li');
+            li.textContent = `${formatDuration(a.t - r.start)}  ${a.message}`;
+            return li;
+        }));
+        this.reportEl.hidden = false;
+    }
+
+    downloadCsv() {
+        if (!this.recorder) return;
+        const blob = new Blob([this.recorder.toCSV()], { type: 'text/csv' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const stamp = new Date(this.recorder.start).toISOString().slice(0, 16).replace(/[:T]/g, '-');
+        a.href = url;
+        a.download = `driver-session-${stamp}.csv`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     log(message) {

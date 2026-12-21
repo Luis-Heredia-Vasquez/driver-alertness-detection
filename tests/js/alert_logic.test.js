@@ -142,3 +142,122 @@ test('isAlarm marks the statuses that sound an alarm', () => {
     assert.ok(AlertMonitor.isAlarm('distracted'));
     assert.ok(!AlertMonitor.isAlarm('drowsy'));
 });
+
+test('counts blinks and reports a blink rate after 20 s', () => {
+    const { feed, open, closed, calibrate } = makeMonitor();
+    calibrate();
+    let r;
+    for (let i = 0; i < 4; i++) {
+        feed(closed, 1);              // 100 ms blink
+        r = feed(open, 39);           // one blink every 4 s
+    }
+    assert.equal(r.stats.blinkRate, null, 'not enough data yet');
+    for (let i = 0; i < 6; i++) {
+        feed(closed, 1);
+        r = feed(open, 39);
+    }
+    assert.ok(Math.abs(r.stats.blinkRate - 15) < 1.5, `rate ${r.stats.blinkRate}`);
+    assert.equal(r.stats.slowBlinkRatio, 0);
+    assert.equal(r.status, 'normal');
+});
+
+test('slow blinks are counted separately', () => {
+    const { feed, open, closed, calibrate } = makeMonitor();
+    calibrate();
+    let r;
+    for (let i = 0; i < 8; i++) {
+        feed(closed, 4);              // 400 ms: slow, but short of the 500 ms alert
+        r = feed(open, 26);
+    }
+    assert.equal(r.stats.slowBlinkRatio, 1);
+});
+
+test('a long closure and a microsleep are recorded once each', () => {
+    const { monitor, feed, open, closed, calibrate } = makeMonitor();
+    calibrate();
+    feed(closed, 20);
+    feed(open);
+    const types = monitor.events.map(e => e.type);
+    assert.deepEqual(types, ['long_closure', 'microsleep']);
+});
+
+test('a quick head drop is a nod; two nods in a minute are an alert', () => {
+    const { feed, open, calibrate } = makeMonitor();
+    calibrate();
+    feed({ ...open, pitch: 30 }, 6);              // head drops for 0.6 s
+    let r = feed(open);
+    assert.equal(r.status, 'drowsy');
+    assert.equal(r.message, 'DROWSY - Head nod');
+    assert.deepEqual(r.events.map(e => e.type), ['nod']);
+    feed(open, 50);
+    feed({ ...open, pitch: 30 }, 6);
+    r = feed(open);
+    assert.equal(r.status, 'alert');
+    assert.equal(r.stats.nods, 2);
+});
+
+test('looking down for 2 s is a distraction, not a nod', () => {
+    const { monitor, feed, open, calibrate } = makeMonitor();
+    calibrate();
+    assert.equal(feed({ ...open, pitch: 22 }, 10).status, 'normal');
+    const r = feed({ ...open, pitch: 22 }, 15);
+    assert.equal(r.status, 'distracted');
+    assert.equal(r.message, 'LOOKING DOWN - Eyes on the road');
+    feed(open);
+    assert.equal(monitor.events.filter(e => e.type === 'nod').length, 0);
+});
+
+test('looking up is not treated as looking down', () => {
+    const { feed, open, calibrate } = makeMonitor();
+    calibrate();
+    assert.equal(feed({ ...open, pitch: -22 }, 30).status, 'normal');
+});
+
+test('each long yawn is counted once', () => {
+    const { feed, open, calibrate } = makeMonitor();
+    calibrate();
+    feed({ ...open, mar: 0.7 }, 30);
+    const r = feed(open);
+    assert.equal(r.stats.yawns, 1);
+});
+
+test('fatigue score combines signals and is smoothed over time', () => {
+    const { feed, open, closed, calibrate } = makeMonitor();
+    calibrate();
+    let r = feed(open, 10);
+    assert.equal(Math.round(r.stats.fatigue), 0);
+    assert.equal(r.stats.fatigueLevel, 'low');
+    for (let i = 0; i < 6; i++) {             // yawns, nods and long closures pile up
+        feed({ ...open, mar: 0.7 }, 16);
+        feed({ ...open, pitch: 30 }, 5);
+        feed(open, 2);
+        feed(closed, 8);
+        for (let k = 0; k < 10; k++) {        // slow, frequent blinks
+            feed(closed, 4);
+            r = feed(open, 6);
+        }
+    }
+    assert.ok(r.stats.fatigue >= 60, `fatigue ${r.stats.fatigue}`);
+    assert.equal(r.stats.fatigueLevel, 'high');
+    assert.equal(r.status, 'drowsy');
+});
+
+test('a high fatigue score alone makes the status drowsy', () => {
+    const { feed, open, calibrate } = makeMonitor({ fatigueDrowsy: 10 });
+    calibrate();
+    feed({ ...open, pitch: 30 }, 5);
+    feed(open, 50);
+    feed({ ...open, pitch: 30 }, 5);
+    const r = feed(open, 200);                // nod warnings are over, score stays up
+    assert.equal(r.stats.nods, 2);
+    assert.equal(r.status, 'drowsy');
+    assert.ok(r.message.startsWith('DROWSY - Fatigue score'), r.message);
+});
+
+test('fatigueScore weights add up to 100', () => {
+    const { fatigueScore } = require('../../static/js/alert_logic.js');
+    const max = fatigueScore({ perclos: 1, blinkRate: 60, slowBlinkRatio: 1, yawns: 5, nods: 5, longClosures: 5, microsleeps: 5 });
+    assert.ok(Math.abs(max - 100) < 1e-9);
+    const none = fatigueScore({ perclos: 0, blinkRate: null, slowBlinkRatio: null, yawns: 0, nods: 0, longClosures: 0, microsleeps: 0 });
+    assert.equal(none, 0);
+});

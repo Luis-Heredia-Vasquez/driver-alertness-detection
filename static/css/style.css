@@ -404,6 +404,139 @@ body {
     word-wrap: break-word;
 }
 
+/* Fatigue chart spans both columns */
+.chart-wide {
+    grid-column: 1 / -1;
+}
+
+/* Session report */
+.report-panel {
+    margin-top: 20px;
+    padding: 20px;
+    background-color: var(--bg-secondary);
+    border: 2px solid var(--border-color);
+    border-radius: 4px;
+}
+
+.report-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 15px;
+}
+
+.report-actions {
+    display: flex;
+    gap: 10px;
+}
+
+.report-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 10px;
+    margin-bottom: 15px;
+}
+
+.report-summary div {
+    padding: 10px;
+    background-color: var(--bg-tertiary);
+    border-radius: 4px;
+    font-size: 13px;
+}
+
+.report-summary strong {
+    display: block;
+    font-size: 18px;
+    color: var(--accent-primary);
+}
+
+.report-timeline svg {
+    max-height: 220px;
+}
+
+.report-warnings {
+    margin: 15px 0 0 20px;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+/* Full-screen warning shown in driving mode */
+.big-alert {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    text-align: center;
+    font-size: clamp(28px, 7vw, 64px);
+    font-weight: bold;
+    color: #fff;
+    background-color: rgba(220, 38, 38, 0.75);
+    animation: alertPulseFast 0.5s infinite;
+}
+
+.big-alert[hidden] {
+    display: none;
+}
+
+.big-alert.drowsy {
+    background-color: rgba(217, 119, 6, 0.7);
+    animation: none;
+}
+
+/* Driving mode: only the video, the status and the controls */
+body.driving .charts-stats-section,
+body.driving .metrics-panel,
+body.driving .debug-panel,
+body.driving .report-panel,
+body.driving .header h1,
+body.driving .byline {
+    display: none;
+}
+
+body.driving .main-grid {
+    grid-template-columns: 1fr;
+}
+
+body.driving .feed-container {
+    width: min(100%, calc(70vh * 4 / 3));
+    margin: 0 auto;
+}
+
+body.driving .alert-banner {
+    font-size: 22px;
+}
+
+body.driving .alert-status {
+    font-size: 26px;
+}
+
+@media print {
+    body * {
+        visibility: hidden;
+    }
+
+    .report-panel,
+    .report-panel * {
+        visibility: visible;
+    }
+
+    .report-panel {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        border: none;
+    }
+
+    .report-actions {
+        display: none;
+    }
+}
+
 /* Chart.js Dark Theme */
 .chartjs-render-monitor {
     height: 100% !important;
@@ -433,5 +566,10 @@ body {
 
     .stats-grid {
         grid-template-columns: 1fr;
+    }
+
+    .btn {
+        padding: 8px 12px;
+        font-size: 12px;
     }
 }

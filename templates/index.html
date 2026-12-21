@@ -21,6 +21,7 @@
                 <button id="stopBtn" class="btn btn-secondary" disabled>Stop Monitoring</button>
                 <button id="recalibrateBtn" class="btn btn-secondary" disabled title="Look at the camera with your eyes open for 3 seconds">Recalibrate</button>
                 <button id="muteBtn" class="btn btn-secondary" aria-pressed="false">Sound: On</button>
+                <button id="drivingBtn" class="btn btn-secondary" aria-pressed="false" title="Large video and alerts for a phone mounted in the car">Driving mode</button>
             </div>
         </header>
 
@@ -39,6 +40,7 @@
             <div class="feed-section">
                 <div class="feed-container">
                     <canvas id="overlay" class="webcam-overlay"></canvas>
+                    <div id="bigAlert" class="big-alert" hidden></div>
                     <div class="feed-status">
                         <span id="fpsCounter" class="fps">FPS: --</span>
                         <span id="frameCounter" class="frame-count">Frames: 0</span>
@@ -61,6 +63,14 @@
                         <span class="metric-label">PERCLOS:</span>
                         <span id="perclos" class="metric-value">--</span>
                     </div>
+                    <div class="metric-row">
+                        <span class="metric-label">Blinks/min:</span>
+                        <span id="blinkRate" class="metric-value">--</span>
+                    </div>
+                    <div class="metric-row">
+                        <span class="metric-label">Fatigue:</span>
+                        <span id="fatigue" class="metric-value">--</span>
+                    </div>
                 </div>
             </div>
 
@@ -75,6 +85,10 @@
                     <div class="chart-wrapper">
                         <h3 class="chart-title">Tracking Confidence</h3>
                         <div class="chart-body"><canvas id="confidenceChart"></canvas></div>
+                    </div>
+                    <div class="chart-wrapper chart-wide">
+                        <h3 class="chart-title">Fatigue Score (0-100)</h3>
+                        <div class="chart-body"><canvas id="fatigueChart"></canvas></div>
                     </div>
                 </div>
 
@@ -98,10 +112,32 @@
                             <span class="stat-label">Avg PERCLOS</span>
                             <span id="avgPerclos" class="stat-value">--</span>
                         </div>
+                        <div class="stat-box">
+                            <span class="stat-label">Slow Blinks</span>
+                            <span id="slowBlinks" class="stat-value">--</span>
+                        </div>
+                        <div class="stat-box">
+                            <span class="stat-label">Nods / Yawns (5 min)</span>
+                            <span id="nodsYawns" class="stat-value">--</span>
+                        </div>
                     </div>
                 </div>
             </div>
         </div>
+
+        <!-- Session report, filled in when monitoring stops -->
+        <section id="report" class="report-panel" hidden>
+            <div class="report-header">
+                <h3 class="stats-title">Session Report</h3>
+                <div class="report-actions">
+                    <button id="downloadCsvBtn" class="btn btn-secondary">Download CSV</button>
+                    <button id="printBtn" class="btn btn-secondary">Print / Save PDF</button>
+                </div>
+            </div>
+            <div id="reportSummary" class="report-summary"></div>
+            <div id="reportTimeline" class="report-timeline"></div>
+            <ol id="reportWarnings" class="report-warnings"></ol>
+        </section>
 
         <!-- Debug Info -->
         <div class="debug-panel">
@@ -115,6 +151,7 @@
     <script src="static/js/face_metrics.js"></script>
     <script src="static/js/face_tracker.js"></script>
     <script src="static/js/alert_logic.js"></script>
+    <script src="static/js/session_report.js"></script>
     <script src="static/js/alert_sound.js"></script>
     <script src="static/js/dashboard.js"></script>
 </body>
