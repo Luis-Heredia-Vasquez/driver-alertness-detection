@@ -261,3 +261,21 @@ test('fatigueScore weights add up to 100', () => {
     const none = fatigueScore({ perclos: 0, blinkRate: null, slowBlinkRatio: null, yawns: 0, nods: 0, longClosures: 0, microsleeps: 0 });
     assert.equal(none, 0);
 });
+
+test('suggests a break when fatigue is high or after a microsleep', () => {
+    const { suggestAction } = require('../../static/js/alert_logic.js');
+    const base = { microsleeps: 0, fatigueLevel: 'low' };
+    assert.equal(suggestAction(null), null);
+    assert.equal(suggestAction(base), null);
+    assert.match(suggestAction({ ...base, fatigueLevel: 'moderate' }), /Plan a break/);
+    assert.match(suggestAction({ ...base, fatigueLevel: 'high' }), /Stop somewhere safe/);
+    assert.match(suggestAction({ ...base, microsleeps: 1 }), /Stop somewhere safe/);
+});
+
+test('a microsleep leads to a stop suggestion in the result', () => {
+    const { feed, open, closed, calibrate } = makeMonitor();
+    calibrate();
+    feed(closed, 20);
+    const r = feed(open);
+    assert.match(r.suggestion, /Stop somewhere safe/);
+});

@@ -22,6 +22,8 @@
                 <button id="recalibrateBtn" class="btn btn-secondary" disabled title="Look at the camera with your eyes open for 3 seconds">Recalibrate</button>
                 <button id="muteBtn" class="btn btn-secondary" aria-pressed="false">Sound: On</button>
                 <button id="drivingBtn" class="btn btn-secondary" aria-pressed="false" title="Large video and alerts for a phone mounted in the car">Driving mode</button>
+                <button id="guideBtn" class="btn btn-secondary">Guide</button>
+                <a href="fleet.html" class="btn btn-secondary">Fleet demo</a>
             </div>
         </header>
 
@@ -30,9 +32,11 @@
             <div class="alert-content">
                 <span id="alertStatus" class="alert-status">IDLE</span>
                 <span id="alertMessage" class="alert-message">Press Start Monitoring and allow the camera</span>
+                <button id="wrongBtn" class="btn btn-secondary btn-small" hidden title="Saved in the session report">This alert was wrong</button>
             </div>
         </div>
         <div id="notice" class="notice" role="status" hidden></div>
+        <div id="suggestion" class="suggestion" role="status" hidden></div>
 
         <!-- Main Content Grid -->
         <div class="main-grid">
@@ -130,6 +134,7 @@
             <div class="report-header">
                 <h3 class="stats-title">Session Report</h3>
                 <div class="report-actions">
+                    <button id="shareBtn" class="btn btn-secondary">Share report</button>
                     <button id="downloadCsvBtn" class="btn btn-secondary">Download CSV</button>
                     <button id="printBtn" class="btn btn-secondary">Print / Save PDF</button>
                 </div>
@@ -146,7 +151,30 @@
                 <div id="debugOutput" class="debug-output"></div>
             </details>
         </div>
+
+        <p class="disclaimer">This is a driver assistant project, not a certified safety device. It can miss signs of fatigue. If you feel tired, stop and rest.</p>
     </div>
+
+    <!-- First-run guide, also opened with the Guide button -->
+    <dialog id="guide" class="guide">
+        <h2>Before you start</h2>
+        <h3>1. Place the camera</h3>
+        <p>Put the phone or webcam on the dashboard, roughly at eye level and in front of you, so your whole face is visible. Don't block your view of the road. A phone needs a mount; holding it doesn't work.</p>
+        <h3>2. Calibrate</h3>
+        <p>After you press Start, look straight ahead with your eyes open for 3 seconds. The page learns your normal eye opening and head position. Press Recalibrate if you move the camera or change seats.</p>
+        <h3>3. What the warnings mean</h3>
+        <ul>
+            <li><strong>Drowsy:</strong> early signs, such as eyes closed often, yawning, a head nod, or a high fatigue score.</li>
+            <li><strong>Alert:</strong> eyes closed for more than 0.5 s, or two head nods in a minute.</li>
+            <li><strong>Microsleep:</strong> eyes closed for 1.5 s or more. Stop driving as soon as it is safe.</li>
+            <li><strong>Distracted:</strong> looking away or down (for example at a phone) for 2 s, or your face left the camera.</li>
+        </ul>
+        <p>If a warning was wrong, press "This alert was wrong". It is saved in the session report.</p>
+        <h3>Privacy</h3>
+        <p>The video is processed in this browser and is not uploaded or recorded. The session report stays on this device unless you share it.</p>
+        <p class="guide-note">This is not a certified safety device. If you feel tired, stop and rest.</p>
+        <form method="dialog"><button class="btn btn-primary">Got it</button></form>
+    </dialog>
 
     <script src="static/js/face_metrics.js"></script>
     <script src="static/js/face_tracker.js"></script>

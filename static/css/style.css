@@ -404,6 +404,77 @@ body {
     word-wrap: break-word;
 }
 
+.btn-small {
+    padding: 4px 10px;
+    font-size: 11px;
+    margin-left: auto;
+}
+
+a.btn {
+    text-decoration: none;
+    display: inline-block;
+}
+
+.suggestion {
+    margin: -10px 0 20px;
+    padding: 10px 15px;
+    border-radius: 4px;
+    border-left: 5px solid var(--warning);
+    background-color: rgba(245, 158, 11, 0.12);
+    color: var(--text-primary);
+    font-size: 15px;
+}
+
+.suggestion[hidden] {
+    display: none;
+}
+
+.disclaimer {
+    margin-top: 20px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    text-align: center;
+}
+
+.guide {
+    margin: auto;
+    max-width: 560px;
+    padding: 24px;
+    background-color: var(--bg-secondary);
+    color: var(--text-primary);
+    border: 2px solid var(--border-color);
+    border-radius: 6px;
+    line-height: 1.5;
+}
+
+.guide::backdrop {
+    background-color: rgba(0, 0, 0, 0.6);
+}
+
+.guide h2 {
+    color: var(--accent-primary);
+    margin-bottom: 12px;
+}
+
+.guide h3 {
+    margin: 14px 0 4px;
+    font-size: 15px;
+}
+
+.guide p,
+.guide li {
+    font-size: 14px;
+    color: var(--text-secondary);
+}
+
+.guide ul {
+    margin-left: 18px;
+}
+
+.guide-note {
+    margin: 14px 0;
+}
+
 /* Fatigue chart spans both columns */
 .chart-wide {
     grid-column: 1 / -1;
@@ -572,4 +643,57 @@ body.driving .alert-status {
         padding: 8px 12px;
         font-size: 12px;
     }
+}
+
+/* Fleet demo page */
+.fleet-time {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.fleet-time select {
+    padding: 8px;
+    background-color: var(--bg-tertiary);
+    color: var(--text-primary);
+    border: 2px solid var(--border-color);
+    border-radius: 4px;
+    font-family: inherit;
+}
+
+.fleet-note {
+    margin-top: 10px;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.table-scroll {
+    overflow-x: auto;
+}
+
+.fleet-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.fleet-table th,
+.fleet-table td {
+    padding: 8px;
+    text-align: left;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.fleet-table th {
+    color: var(--text-secondary);
+    font-weight: normal;
+}
+
+.fleet-list {
+    margin-left: 20px;
+    font-size: 14px;
+    color: var(--text-secondary);
+    line-height: 1.6;
 }

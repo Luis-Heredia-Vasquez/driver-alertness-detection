@@ -43,6 +43,22 @@ class SessionRecorder {
         }
     }
 
+    /**
+     * The driver says the latest warning (within windowMs) was wrong. Kept in
+     * the report so false alarms can be counted and the rules tuned.
+     */
+    markLastWarningWrong(now, windowMs = 60000) {
+        for (let i = this.alerts.length - 1; i >= 0; i--) {
+            const a = this.alerts[i];
+            if (now - a.t > windowMs) break;
+            if (!a.wrong) {
+                a.wrong = true;
+                return a;
+            }
+        }
+        return null;
+    }
+
     summary() {
         const count = type => this.events.filter(e => e.type === type).length;
         const mean = values => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null);
@@ -54,6 +70,7 @@ class SessionRecorder {
         return {
             durationMs: this.end - this.start,
             warnings: this.alerts.length,
+            markedWrong: this.alerts.filter(a => a.wrong).length,
             byStatus,
             avgPerclos: mean(this.samples.map(s => s.perclos)),
             avgFatigue: mean(fatigue),
@@ -76,7 +93,10 @@ class SessionRecorder {
             rows.push([s.t, sec(s.t), 'sample', '', s.perclos.toFixed(3), s.fatigue.toFixed(1),
                 s.blinkRate === null ? '' : s.blinkRate.toFixed(1)]);
         }
-        for (const a of this.alerts) rows.push([a.t, sec(a.t), 'warning', `${a.status}: ${a.message}`, '', '', '']);
+        for (const a of this.alerts) {
+            const detail = `${a.status}: ${a.message}${a.wrong ? ' (marked wrong by driver)' : ''}`;
+            rows.push([a.t, sec(a.t), 'warning', detail, '', '', '']);
+        }
         for (const e of this.events) {
             const detail = e.type === 'blink' ? `${Math.round(e.duration)} ms${e.slow ? ' (slow)' : ''}` : '';
             rows.push([e.t, sec(e.t), e.type, detail, '', '', '']);
@@ -86,6 +106,24 @@ class SessionRecorder {
         const lines = [['time_s', 'kind', 'detail', 'perclos', 'fatigue', 'blinks_per_min'].join(',')];
         for (const r of rows) lines.push(r.slice(1).map(quote).join(','));
         return lines.join('\n') + '\n';
+    }
+
+    /** Plain-text summary for sharing by email or a messaging app. */
+    summaryText(startDate = new Date(this.start)) {
+        const s = this.summary();
+        const pct = v => (v === null ? 'n/a' : `${(v * 100).toFixed(1)}%`);
+        const num = v => (v === null ? 'n/a' : String(Math.round(v)));
+        const lines = [
+            `Driver alertness session, ${startDate.toLocaleString()}`,
+            `Duration: ${formatDuration(s.durationMs)}`,
+            `Warnings: ${s.warnings}${s.markedWrong ? ` (${s.markedWrong} marked wrong by the driver)` : ''}`,
+            `Microsleeps: ${s.microsleeps}, eyes closed over 0.5 s: ${s.longClosures}`,
+            `Head nods: ${s.nods}, yawns: ${s.yawns}`,
+            `Average PERCLOS: ${pct(s.avgPerclos)}`,
+            `Fatigue score: average ${num(s.avgFatigue)}, highest ${num(s.maxFatigue)} (0-100)`,
+            'Only these numbers are shared. No video was recorded.',
+        ];
+        return lines.join('\n');
     }
 
     /** Fatigue score over time with a marker for each warning. */

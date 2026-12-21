@@ -64,3 +64,25 @@ test('formatDuration', () => {
     assert.equal(formatDuration(65000), '1:05');
     assert.equal(formatDuration(0), '0:00');
 });
+
+test('the driver can mark the latest warning as wrong', () => {
+    const r = sampleSession();
+    const marked = r.markLastWarningWrong(12000);
+    assert.equal(marked.status, 'microsleep');
+    assert.equal(r.markLastWarningWrong(12000).status, 'drowsy');   // next one back
+    assert.equal(r.markLastWarningWrong(12000), null);
+    assert.equal(r.summary().markedWrong, 2);
+    assert.ok(r.toCSV().includes('(marked wrong by driver)'));
+});
+
+test('only recent warnings can be marked wrong', () => {
+    const r = sampleSession();
+    assert.equal(r.markLastWarningWrong(11000 + 61000), null);
+});
+
+test('summary text lists the numbers and says no video was recorded', () => {
+    const text = sampleSession().summaryText(new Date(0));
+    assert.match(text, /Warnings: 2/);
+    assert.match(text, /Microsleeps: 1/);
+    assert.match(text, /No video was recorded/);
+});

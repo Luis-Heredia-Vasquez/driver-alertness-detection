@@ -46,6 +46,9 @@ class DashboardManager {
         this.recalibrateBtn = document.getElementById('recalibrateBtn');
         this.muteBtn = document.getElementById('muteBtn');
         this.drivingBtn = document.getElementById('drivingBtn');
+        this.wrongBtn = document.getElementById('wrongBtn');
+        this.suggestionEl = document.getElementById('suggestion');
+        this.guide = document.getElementById('guide');
         this.bigAlert = document.getElementById('bigAlert');
         this.blinkRateEl = document.getElementById('blinkRate');
         this.fatigueEl = document.getElementById('fatigue');
@@ -80,6 +83,11 @@ class DashboardManager {
         this.muteBtn.addEventListener('click', () => this.toggleMute());
         this.drivingBtn.addEventListener('click', () => this.toggleDrivingMode());
         document.getElementById('downloadCsvBtn').addEventListener('click', () => this.downloadCsv());
+        document.getElementById('shareBtn').addEventListener('click', () => this.shareReport());
+        document.getElementById('guideBtn').addEventListener('click', () => this.openGuide());
+        this.wrongBtn.addEventListener('click', () => this.markWrong());
+        this.guide.addEventListener('close', () => localStorage.setItem('guideSeen', '1'));
+        if (localStorage.getItem('guideSeen') !== '1') this.openGuide();
         document.getElementById('printBtn').addEventListener('click', () => window.print());
         document.addEventListener('visibilitychange', () => this.onVisibilityChange());
         this.updateMuteButton();
@@ -233,6 +241,8 @@ class DashboardManager {
         this.video = null;
         this.releaseWakeLock();
         this.showBigAlert(null);
+        this.setSuggestion(null);
+        this.wrongBtn.hidden = true;
         this.renderReport();
         this.startBtn.disabled = false;
         this.stopBtn.disabled = true;
@@ -256,6 +266,29 @@ class DashboardManager {
     }
 
     // Driving mode: video and warnings only, full screen, for a phone on a dashboard mount
+    openGuide() {
+        if (typeof this.guide.showModal === 'function' && !this.guide.open) this.guide.showModal();
+    }
+
+    markWrong() {
+        if (!this.recorder) return;
+        const a = this.recorder.markLastWarningWrong(Date.now());
+        if (a) this.log(`Marked as wrong: ${a.message}`);
+        this.updateWrongButton(Date.now());
+    }
+
+    // Offer "This alert was wrong" for a minute after a warning that is not yet marked
+    updateWrongButton(now) {
+        const r = this.recorder;
+        const last = r && r.alerts.length ? r.alerts[r.alerts.length - 1] : null;
+        this.wrongBtn.hidden = !(this.isMonitoring && last && !last.wrong && now - last.t <= 60000);
+    }
+
+    setSuggestion(text) {
+        if (this.suggestionEl.textContent !== (text || '')) this.suggestionEl.textContent = text || '';
+        this.suggestionEl.hidden = !text;
+    }
+
     toggleDrivingMode() {
         const on = document.body.classList.toggle('driving');
         this.drivingBtn.setAttribute('aria-pressed', String(on));
@@ -382,6 +415,8 @@ class DashboardManager {
         }
         if (decision.stats) this.showFatigueStats(decision.stats);
         if (this.recorder) this.recorder.record(decision, now);
+        this.setSuggestion(decision.suggestion);
+        this.updateWrongButton(now);
         this.setNotice(decision.notices);
         this.applyStatus(decision.status, decision.message);
     }
@@ -599,6 +634,7 @@ class DashboardManager {
         const items = [
             ['Duration', formatDuration(s.durationMs)],
             ['Warnings', s.warnings],
+            ['Marked wrong', s.markedWrong],
             ['Avg PERCLOS', pct(s.avgPerclos)],
             ['Avg fatigue', num(s.avgFatigue)],
             ['Max fatigue', num(s.maxFatigue)],
@@ -619,10 +655,15 @@ class DashboardManager {
         this.reportTimelineEl.innerHTML = r.timelineSVG();   // built from our own numbers; messages are escaped
         this.reportWarningsEl.replaceChildren(...r.alerts.map(a => {
             const li = document.createElement('li');
-            li.textContent = `${formatDuration(a.t - r.start)}  ${a.message}`;
+            li.textContent = `${formatDuration(a.t - r.start)}  ${a.message}${a.wrong ? ' (marked wrong)' : ''}`;
             return li;
         }));
         this.reportEl.hidden = false;
+    }
+
+    csvFileName() {
+        const stamp = new Date(this.recorder.start).toISOString().slice(0, 16).replace(/[:T]/g, '-');
+        return `driver-session-${stamp}.csv`;
     }
 
     downloadCsv() {
@@ -630,11 +671,32 @@ class DashboardManager {
         const blob = new Blob([this.recorder.toCSV()], { type: 'text/csv' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
-        const stamp = new Date(this.recorder.start).toISOString().slice(0, 16).replace(/[:T]/g, '-');
         a.href = url;
-        a.download = `driver-session-${stamp}.csv`;
+        a.download = this.csvFileName();
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    // Sharing is always the driver's choice: the phone's share sheet if there
+    // is one, otherwise an email draft with the summary
+    async shareReport() {
+        if (!this.recorder) return;
+        const text = this.recorder.summaryText();
+        const file = new File([this.recorder.toCSV()], this.csvFileName(), { type: 'text/csv' });
+        try {
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                await navigator.share({ title: 'Driver alertness session', text, files: [file] });
+                return;
+            }
+            if (navigator.share) {
+                await navigator.share({ title: 'Driver alertness session', text });
+                return;
+            }
+        } catch (err) {
+            if (err.name === 'AbortError') return;   // the driver closed the share sheet
+            this.log(`Share failed: ${err.message}`);
+        }
+        window.location.href = `mailto:?subject=${encodeURIComponent('Driver alertness session')}&body=${encodeURIComponent(text)}`;
     }
 
     log(message) {

@@ -71,6 +71,21 @@ function fatigueScore(s) {
     return 100 * parts.reduce((sum, [w, v]) => sum + w * v, 0);
 }
 
+/**
+ * What the driver should do, based on the fatigue stats. Returns null when
+ * nothing is needed. Microsleeps always mean stop, whatever the score.
+ */
+function suggestAction(stats) {
+    if (!stats) return null;
+    if (stats.microsleeps > 0 || stats.fatigueLevel === 'high') {
+        return 'Stop somewhere safe and rest for 15 to 20 minutes. Coffee or fresh air only helps for a short time.';
+    }
+    if (stats.fatigueLevel === 'moderate') {
+        return 'Signs of fatigue are building up. Plan a break in the next 30 minutes.';
+    }
+    return null;
+}
+
 function fatigueLevel(score) {
     if (score >= 60) return 'high';
     if (score >= 30) return 'moderate';
@@ -350,10 +365,14 @@ class AlertMonitor {
 
     result(status, message, notices, now, perclos = this.calibrated ? this.perclos(now) : 0) {
         const stats = this.calibrated ? this.stats(now, perclos) : null;
-        return { status, message, notices, perclos, stats, events: this.newEvents || [] };
+        return {
+            status, message, notices, perclos, stats,
+            suggestion: suggestAction(stats),
+            events: this.newEvents || [],
+        };
     }
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { AlertMonitor, DEFAULT_CONFIG, fatigueScore, fatigueLevel };
+    module.exports = { AlertMonitor, DEFAULT_CONFIG, fatigueScore, fatigueLevel, suggestAction };
 }

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fleet Fatigue Dashboard (demo data)</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="static/css/style.css">
+</head>
+<body>
+    <div class="container">
+        <header class="header">
+            <div>
+                <h1>Fleet Fatigue Dashboard</h1>
+                <p class="byline">by Gustavo Heredia</p>
+            </div>
+            <div class="header-controls">
+                <label class="fleet-time">View at
+                    <select id="viewAt">
+                        <option value="now">Now</option>
+                        <option value="3.5">3:30 am today</option>
+                        <option value="16">4:00 pm today</option>
+                    </select>
+                </label>
+                <a href="./" class="btn btn-secondary">Driver app</a>
+            </div>
+        </header>
+
+        <p class="notice">Demo data: the 12 drivers and their events are generated in your browser. No real person or trip is shown.</p>
+
+        <section class="report-panel">
+            <h3 class="stats-title">Needs a break now</h3>
+            <div id="needsBreak" class="report-summary"></div>
+        </section>
+
+        <section class="report-panel">
+            <h3 class="stats-title">Fatigue events per driving hour, by time of day (last 7 days)</h3>
+            <div id="byHour" class="report-timeline"></div>
+            <p id="byHourNote" class="fleet-note"></p>
+        </section>
+
+        <section class="report-panel">
+            <h3 class="stats-title">Drivers by fatigue events (last 7 days)</h3>
+            <div class="table-scroll">
+                <table class="fleet-table">
+                    <thead>
+                        <tr><th>Driver</th><th>Shift</th><th>Driving hours</th><th>Events</th><th>Microsleeps</th><th>Score</th></tr>
+                    </thead>
+                    <tbody id="ranking"></tbody>
+                </table>
+            </div>
+            <p class="fleet-note">Score: weighted events per driving hour (microsleep 5, eyes closed over 0.5 s 2, head nod 2, yawn 1, distraction 1). It is meant for planning shifts and breaks, not for ranking people as good or bad drivers. Night and long shifts score higher because of the time of day, not the person.</p>
+        </section>
+
+        <section class="report-panel">
+            <h3 class="stats-title">How a fleet version would handle data</h3>
+            <ul class="fleet-list">
+                <li>Only events are sent (type and time, for example "microsleep, 2:40 am"). Video stays on the phone and is never recorded.</li>
+                <li>Drivers are told what is collected and agree to it before monitoring starts. Personal data laws such as Peru's Ley 29733 require this consent.</li>
+                <li>Drivers see the same data the company sees and can mark an alert as wrong.</li>
+                <li>The data is used to plan shifts and breaks. If it is used to punish drivers, they stop using it.</li>
+            </ul>
+        </section>
+    </div>
+
+    <script src="static/js/fleet_data.js"></script>
+    <script src="static/js/fleet.js"></script>
+</body>
+</html>
