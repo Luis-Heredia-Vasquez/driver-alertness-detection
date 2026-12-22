@@ -25,7 +25,7 @@ by Gustavo Heredia
 [![Tests](https://img.shields.io/badge/Tests-140%2B%20passing-success?style=flat-square)](tests/)
 [![License](https://img.shields.io/badge/License-All%20rights%20reserved-lightgrey?style=flat-square)](LICENSE)
 
-**[Live demo](https://huggingface.co/spaces/Luis1001/driver-alertness-detection)**
+**[Live demo](https://driver-alertness-detection.vercel.app/)**
 
 [Quick Start](#quick-start) · [API Reference](#api-reference) · [Results](#results) · [Docker](#docker-deployment) · [Training](#training)
 
