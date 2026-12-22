@@ -86,8 +86,14 @@ class DashboardManager {
         document.getElementById('shareBtn').addEventListener('click', () => this.shareReport());
         document.getElementById('guideBtn').addEventListener('click', () => this.openGuide());
         this.wrongBtn.addEventListener('click', () => this.markWrong());
-        this.guide.addEventListener('close', () => localStorage.setItem('guideSeen', '1'));
+        this.guide.addEventListener('close', () => {
+            localStorage.setItem('guideSeen', '1');
+            this.startPreview();
+        });
+        // Show the camera before Start so the driver can line it up. On a first
+        // visit, wait until the guide is closed so the permission prompt makes sense.
         if (localStorage.getItem('guideSeen') !== '1') this.openGuide();
+        else this.startPreview();
         document.getElementById('printBtn').addEventListener('click', () => window.print());
         document.addEventListener('visibilitychange', () => this.onVisibilityChange());
         this.updateMuteButton();
@@ -154,14 +160,12 @@ class DashboardManager {
         const trackerReady = this.tracker.load();
         trackerReady.catch(() => {});
 
-        let stream;
         try {
-            stream = await navigator.mediaDevices.getUserMedia({
-                video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }
-            });
+            await this.openCamera();
         } catch (err) {
             this.startBtn.disabled = false;
             this.showError(this.cameraErrorMessage(err));
+            this.drawBoxMessage('Camera not available');
             return;
         }
 
@@ -172,38 +176,12 @@ class DashboardManager {
             await trackerReady;
             this.log(`Face tracking ready (${this.tracker.delegate})`);
         } catch (err) {
-            stream.getTracks().forEach(t => t.stop());
             this.startBtn.disabled = false;
             this.showError('Could not load the face tracking model. Check your internet connection and press Start again.');
             this.log(`Model load error: ${err.message}`);
             return;
         }
-
-        this.stream = stream;
-        const video = document.createElement('video');
-        video.autoplay = true;
-        video.playsInline = true;
-        video.muted = true;
-        video.srcObject = stream;
-        this.video = video;
-
-        // Camera unplugged or taken by another app mid-session
-        stream.getVideoTracks().forEach(track => {
-            track.addEventListener('ended', () => {
-                this.stop();
-                this.showError('The camera disconnected. Plug it back in and press Start.');
-            });
-        });
-
-        try {
-            await video.play();
-        } catch (err) {
-            this.log(`Video play error: ${err.message}`);
-        }
-
-        this.canvas.width = video.videoWidth || 640;
-        this.canvas.height = video.videoHeight || 480;
-        this.log(`Camera started at ${this.canvas.width}x${this.canvas.height}`);
+        cancelAnimationFrame(this.previewRaf);
 
         this.isMonitoring = true;
         this.paused = document.hidden;
@@ -229,16 +207,114 @@ class DashboardManager {
         this.updateStatsLoop();
     }
 
-    stop() {
-        if (!this.isMonitoring) return;
-        this.isMonitoring = false;
-        cancelAnimationFrame(this.drawRaf);
-        this.sound.stopAlarm();
+    /** Turn the camera on (if it isn't already) and size the canvas to it. */
+    openCamera() {
+        if (this.stream && this.stream.active && this.video) return Promise.resolve();
+        // The preview and the Start button can ask at the same time: share one request
+        if (!this.cameraOpening) {
+            this.cameraOpening = this.requestCamera().finally(() => { this.cameraOpening = null; });
+        }
+        return this.cameraOpening;
+    }
+
+    async requestCamera() {
+        const stream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }
+        });
+        this.stream = stream;
+        const video = document.createElement('video');
+        video.autoplay = true;
+        video.playsInline = true;
+        video.muted = true;
+        video.srcObject = stream;
+        this.video = video;
+
+        // Camera unplugged or taken by another app
+        stream.getVideoTracks().forEach(track => {
+            track.addEventListener('ended', () => {
+                if (this.isMonitoring) {
+                    this.stop();
+                    this.showError('The camera disconnected. Plug it back in and press Start.');
+                } else {
+                    this.closeCamera();
+                    this.drawBoxMessage('The camera disconnected');
+                }
+            });
+        });
+
+        try {
+            await video.play();
+        } catch (err) {
+            this.log(`Video play error: ${err.message}`);
+        }
+        this.canvas.width = video.videoWidth || 640;
+        this.canvas.height = video.videoHeight || 480;
+        this.log(`Camera started at ${this.canvas.width}x${this.canvas.height}`);
+    }
+
+    closeCamera() {
+        cancelAnimationFrame(this.previewRaf);
         if (this.stream) {
             this.stream.getTracks().forEach(t => t.stop());
             this.stream = null;
         }
         this.video = null;
+    }
+
+    /** Live picture before monitoring starts. Nothing is analysed yet. */
+    async startPreview() {
+        if (this.isMonitoring || this.stream) return;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            this.drawBoxMessage('This browser cannot\nuse the camera here');
+            return;
+        }
+        this.tracker.load().catch(() => {});   // get the model ready in the background
+        try {
+            await this.openCamera();
+        } catch (err) {
+            this.drawBoxMessage(err && err.name === 'NotAllowedError'
+                ? 'Camera blocked\nAllow it in the address bar,\nthen press Start'
+                : 'Camera not available\nPress Start to try again');
+            this.log(`Preview: ${this.cameraErrorMessage(err)}`);
+            return;
+        }
+        if (this.isMonitoring) return;
+        this.setBanner('idle', 'READY', 'Check that your whole face is in the picture, then press Start Monitoring');
+        this.previewLoop();
+    }
+
+    previewLoop = () => {
+        if (this.isMonitoring || !this.video) return;
+        this.ctx.drawImage(this.video, 0, 0, this.canvas.width, this.canvas.height);
+        this.previewRaf = requestAnimationFrame(this.previewLoop);
+    };
+
+    // A short message in the video box; lines are split on \n
+    drawBoxMessage(text) {
+        if (!this.video) {
+            this.canvas.width = 640;
+            this.canvas.height = 480;
+        }
+        const ctx = this.ctx;
+        const lines = text.split('\n');
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+        ctx.fillStyle = '#a0aac0';
+        ctx.font = '20px "Courier New"';
+        ctx.textAlign = 'center';
+        lines.forEach((line, i) => {
+            ctx.fillText(line, this.canvas.width / 2, this.canvas.height / 2 + (i - (lines.length - 1) / 2) * 30);
+        });
+        ctx.textAlign = 'start';
+    }
+
+    stop() {
+        if (!this.isMonitoring) return;
+        this.isMonitoring = false;
+        cancelAnimationFrame(this.drawRaf);
+        this.sound.stopAlarm();
+        this.closeCamera();
+        this.drawBoxMessage('Camera off\nPress Start to turn it on');
         this.releaseWakeLock();
         this.showBigAlert(null);
         this.setSuggestion(null);

@@ -242,7 +242,7 @@ make serve
 # → http://localhost:5000
 ```
 
-The page can also be hosted as a static site without the server: `scripts/build_static.sh` copies `templates/index.html` and `static/` into `_site/`, and `vercel.json` uses it for Vercel. Locally, the server only hosts the page; open it, press **Start Monitoring** and allow the camera. The face model (about 4 MB) is downloaded once from Google's CDN and cached by the browser. Cameras need a secure page, so use `localhost` or HTTPS.
+The page can also be hosted as a static site without the server: `scripts/build_static.sh` copies `templates/index.html` and `static/` into `_site/`, and `vercel.json` uses it for Vercel. Locally, the server only hosts the page; open it and allow the camera to see a preview, then press **Start Monitoring**. Nothing is analysed until you press Start. The face model (about 4 MB) is downloaded once from Google's CDN and cached by the browser. Cameras need a secure page, so use `localhost` or HTTPS.
 
 **Webcam demo** (standalone, no Flask required):
 ```bash
