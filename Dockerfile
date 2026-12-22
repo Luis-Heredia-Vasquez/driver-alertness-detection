@@ -49,10 +49,6 @@ COPY --from=builder /install /usr/local
 # Copy application source (chowned to appuser at build time)
 COPY --chown=appuser:appgroup . .
 
-# Create output directories that the app writes to at runtime
-RUN mkdir -p outputs/models outputs/plots outputs/logs \
-    && chown -R appuser:appgroup outputs/
-
 # Drop to non-root for all subsequent commands
 USER appuser
 

@@ -2,7 +2,6 @@ import os
 import threading
 import time
 from flask import Flask, request, render_template, jsonify
-from src.api.inference import InferenceEngine
 from src.utils.logger import get_logger
 import numpy as np
 import base64
@@ -73,9 +72,6 @@ def create_app():
     templates_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'templates'))
     static_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'static'))
     app = Flask(__name__, template_folder=templates_dir, static_folder=static_dir)
-    model_path = os.environ.get('MODEL_PATH', 'model_weights.pth')
-    app.config['MODEL_PATH'] = model_path
-    app.inference = InferenceEngine(model_path=model_path)
 
     # Initialize landmark processor if available
     frame_processor = None

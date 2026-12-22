@@ -1,6 +1,6 @@
 """Pytest fixtures and environment mocks to avoid heavy dependencies.
 
-This module injects lightweight mocks for `tensorflow` and `mediapipe` into
+This module injects a lightweight mock for `mediapipe` into
 `sys.modules` so tests can import modules that reference them without
 installing the actual packages. Also provides reusable test fixtures.
 """
@@ -19,12 +19,6 @@ def _make_dummy_module(name: str):
 
 
 def pytest_configure():
-    # Insert dummy tensorflow if not installed
-    if 'tensorflow' not in sys.modules:
-        sys.modules['tensorflow'] = _make_dummy_module('tensorflow')
-        # minimal attributes used by code
-        sys.modules['tensorflow'].data = types.SimpleNamespace()
-
     # Insert dummy mediapipe if not installed
     if 'mediapipe' not in sys.modules:
         mp = _make_dummy_module('mediapipe')
