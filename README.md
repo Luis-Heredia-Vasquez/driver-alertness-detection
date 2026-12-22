@@ -23,7 +23,7 @@ by Gustavo Heredia
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat-square&logo=docker&logoColor=white)](https://docker.com)
 
 [![Tests](https://img.shields.io/badge/Tests-140%2B%20passing-success?style=flat-square)](tests/)
-[![License](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/License-All%20rights%20reserved-lightgrey?style=flat-square)](LICENSE)
 
 **[Live demo](https://huggingface.co/spaces/Luis1001/driver-alertness-detection)**
 
@@ -739,7 +739,7 @@ Eye Aspect Ratio comes from Soukupová and Čech, [Real-Time Eye Blink Detection
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+All rights reserved. You can read the code and try the demo, but you may not copy, modify or reuse it without permission. See [LICENSE](LICENSE).
 
 ---
 
