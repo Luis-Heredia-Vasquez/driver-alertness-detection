@@ -42,7 +42,7 @@ The live dashboard runs face tracking in the browser with the [MediaPipe Face La
 **Key capabilities**
 
 - Browser dashboard that runs face tracking locally and shows live EAR / MAR / PERCLOS with colour-coded alert status
-- Per-user calibration: the first 3 seconds learn your open-eye EAR and head pose, so glasses or narrow eyes don't cause false alarms
+- Per-user calibration: the first 3 seconds learn your open-eye EAR and head pose, meant to reduce false alarms for people with glasses or narrow eyes (not yet measured on video)
 - Time-based alerts: eyes closed > 0.5 s, microsleep > 1.5 s, PERCLOS over 20% of the last 30 s, long yawns, looking away or leaving the frame for 2 s, looking down (e.g. at a phone) for 2 s
 - Head nods: the head dropping 20 degrees below the calibrated pose and coming back within 1.5 s. One nod is a drowsy warning, two in a minute an alert
 - Blink rate and slow blinks (300 to 500 ms) over the last minute
