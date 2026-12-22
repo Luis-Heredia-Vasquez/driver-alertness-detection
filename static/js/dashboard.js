@@ -86,14 +86,8 @@ class DashboardManager {
         document.getElementById('shareBtn').addEventListener('click', () => this.shareReport());
         document.getElementById('guideBtn').addEventListener('click', () => this.openGuide());
         this.wrongBtn.addEventListener('click', () => this.markWrong());
-        this.guide.addEventListener('close', () => {
-            localStorage.setItem('guideSeen', '1');
-            this.startPreview();
-        });
-        // Show the camera before Start so the driver can line it up. On a first
-        // visit, wait until the guide is closed so the permission prompt makes sense.
-        if (localStorage.getItem('guideSeen') !== '1') this.openGuide();
-        else this.startPreview();
+        // Show the camera before Start so the driver can line it up.
+        this.startPreview();
         document.getElementById('printBtn').addEventListener('click', () => window.print());
         document.addEventListener('visibilitychange', () => this.onVisibilityChange());
         this.updateMuteButton();

@@ -53,7 +53,7 @@ The live dashboard runs face tracking in the browser with the [MediaPipe Face La
 - Suggested action when fatigue builds up: plan a break (moderate) or stop and rest (high score or any microsleep)
 - "This alert was wrong" button. A dispute only adds a flag: the warning stays in the report and CSV, its events still count in the fatigue score, and microsleeps cannot be disputed
 - Share report: the phone's share sheet (CSV plus a text summary) or an email draft. Nothing is sent unless the driver chooses to
-- First-run guide (camera placement, calibration, what each warning means) and a disclaimer that this is not a certified safety device
+- Guide button (camera placement, calibration, what each warning means) and a disclaimer that this is not a certified safety device
 - Driving mode for a phone on a dashboard mount: full screen, only the video and status, a full-screen warning, vibration on alerts, and the screen kept on with the Wake Lock API
 - Audio alerts made with the Web Audio API (chime, beep, and an alarm that speeds up), with a mute toggle
 - Handles edge cases: no face, several faces (tracks the closest), low light, low tracking confidence, camera denied or busy, hidden tab, face model failing to load
