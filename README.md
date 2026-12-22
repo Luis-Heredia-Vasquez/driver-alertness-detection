@@ -27,6 +27,8 @@ by Gustavo Heredia
 
 **[Live demo](https://driver-alertness-detection.vercel.app/)**
 
+![The dashboard going from calibrating to normal, eyes-closed alert, microsleep and drowsy](docs/demo.gif)
+
 [Quick Start](#quick-start) · [Results](#results) · [API Reference](#api-reference) · [Docker](#docker-deployment)
 
 </div>
